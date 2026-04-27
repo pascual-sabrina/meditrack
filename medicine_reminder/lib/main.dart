@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 import 'dart:ui';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -394,7 +395,28 @@ class MedicineStore {
   static void delete(String id) => medicines.removeWhere((m) => m.id == id);
 }
 
-void main() {
+final supabase = Supabase.instance.client;
+
+Future<void> addUser() async {
+  await supabase.from('users').insert({
+    'name': 'Sabrina',
+    'email': 'sabrina@email.com',
+  });
+}
+
+Future<List<dynamic>> getUsers() async {
+  return await supabase.from('users').select();
+}
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Supabase.initialize(
+    url: 'https://yafebxkroenufhajlefs.supabase.co',
+    anonKey:
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlhZmVieGtyb2VudWZoYWpsZWZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5NDg3NDMsImV4cCI6MjA5MDUyNDc0M30.eE_SjDDJAoH2lVVf_7Tliul0FFse3qeThoWF0FWuvio',
+  );
+
   runApp(const MyApp());
 }
 
