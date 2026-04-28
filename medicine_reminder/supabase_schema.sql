@@ -53,6 +53,7 @@ create table medicines (
   user_email            text,
   is_taken_from_device  boolean default false,
   image_url             text,
+  pill_count            integer default 0,
   created_at            timestamptz default now()
 );
 
@@ -82,6 +83,7 @@ create table guardian_connections (
   guardian_email  text not null,
   guardian_name   text,
   status          text default 'accepted',
+  can_edit_medications boolean default false,
   created_at      timestamptz default now(),
   unique (patient_email, guardian_email)
 );
