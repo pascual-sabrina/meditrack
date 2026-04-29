@@ -625,6 +625,7 @@ class _MyAppState extends State<MyApp> {
       theme: ThemeData(
         brightness: themeProvider.isDark ? Brightness.dark : Brightness.light,
         colorSchemeSeed: Colors.blue,
+        scaffoldBackgroundColor: Colors.transparent,
       ),
       home: widget.hasSession ? const DashboardScreen() : const OnboardingScreen(),
     );
@@ -1324,6 +1325,7 @@ class _AuthScreenState extends State<AuthScreen>
 
     return Scaffold(
       extendBodyBehindAppBar: true,
+      extendBody: true,
       resizeToAvoidBottomInset: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -2015,6 +2017,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     final tp = themeProvider;
     return Scaffold(
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -2311,6 +2314,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final tp = themeProvider;
     return Scaffold(
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -2545,15 +2549,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))
               .then((_) { _loadProfilePhoto(); setState(() {}); });
         },
-        onEditProfile: () {
-          Navigator.pop(context);
-          showModalBottomSheet(
-            context: context,
-            backgroundColor: Colors.transparent,
-            isScrollControlled: true,
-            builder: (_) => _EditBasicInfoSheet(user: user, onSaved: () => setState(() {})),
-          );
-        },
         onSwitchAccount: () {
           Navigator.pop(context);
           Navigator.push(context, MaterialPageRoute(builder: (_) => const SwitchAccountScreen()))
@@ -2565,12 +2560,73 @@ class _DashboardScreenState extends State<DashboardScreen> {
         },
         onDeleteAccount: () {
           Navigator.pop(context);
-          _confirmDeleteAccount(context, tp);
+          showDialog(            context: context,
+            builder: (_) => Dialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Container(width: 64, height: 64, decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.10), shape: BoxShape.circle), child: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 30)),
+                  const SizedBox(height: 16),
+                  Text('Delete Account?', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                  const SizedBox(height: 10),
+                  Text('This will permanently delete your account, all medicines, and history. This cannot be undone.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5)),
+                  const SizedBox(height: 26),
+                  Row(children: [
+                    Expanded(child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(foregroundColor: tp.textSecondary, side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)), padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                      child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w600)),
+                    )),
+                    const SizedBox(width: 12),
+                    Expanded(child: ElevatedButton(
+                      onPressed: () async {
+                        Navigator.pop(context);
+                        final u = UserDatabase.currentUser;
+                        if (u == null) return;
+                        final email = u.email.toLowerCase();
+                        final role = u.role;
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deleting account...'), duration: Duration(seconds: 10)));
+                        try {
+                          await supabase.from('medicine_logs').delete().eq('user_email', email);
+                          await supabase.from('medicines').delete().eq('user_email', email);
+                          try {
+                            final uid = supabase.auth.currentUser?.id;
+                            final folder = (uid != null && uid.isNotEmpty) ? uid : email.replaceAll(RegExp(r'[^a-z0-9]'), '_');
+                            await supabase.storage.from('avatars').remove(['$folder/avatar.jpg']);
+                          } catch (_) {}
+                          await supabase.from('users').delete().eq('email', email).eq('role', role);
+                          final prefs = await SharedPreferences.getInstance();
+                          await prefs.remove('session_email');
+                          await prefs.remove('session_role');
+                          UserDatabase.removeFromDevice(u);
+                          UserDatabase.accounts.remove(UserDatabase.key(email, role));
+                          UserDatabase.currentUser = null;
+                          MedicineStore.medicines.clear();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                            Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const AuthScreen()), (r) => false);
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete failed: $e'), backgroundColor: Colors.redAccent));
+                          }
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
+                      child: Text('Delete', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+                    )),
+                  ]),
+                ]),
+              ),
+            ),
+          );
         },
         onSettings: () {
           Navigator.pop(context);
-          // Navigate to settings tab (index 4 for patient, 4 for guardian)
-          setState(() => selectedIndex = 4);
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
         },
         onLogout: () async {
           Navigator.pop(context);
@@ -2648,14 +2704,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             GuardianMedicationsScreen(),
             GuardianLogsScreen(),
             GuardianAlertsScreen(),
-            GuardianSettingsScreen(),
           ]
         : [
             _buildMainDashboard(firstName),
             MedsScreen(onMedicinesChanged: () => setState(() {})),
             HistoryScreen(),
             _buildGuardianPage(),
-            _buildSettingsPage(),
           ];
 
     return Scaffold(
@@ -2673,14 +2727,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             {'icon': Icons.medication_rounded,      'label': 'Meds'},
             {'icon': Icons.history_rounded,         'label': 'Logs'},
             {'icon': Icons.notifications_rounded,   'label': 'Alerts'},
-            {'icon': Icons.settings_rounded,        'label': 'Settings'},
           ]
         : [
             {'icon': Icons.calendar_month_rounded, 'label': 'Schedule'},
             {'icon': Icons.medication_rounded, 'label': 'Meds'},
             {'icon': Icons.history_rounded, 'label': 'History'},
             {'icon': Icons.family_restroom_rounded, 'label': 'Guardian'},
-            {'icon': Icons.settings_rounded, 'label': 'Settings'},
           ];
 
     return Container(
@@ -6232,7 +6284,9 @@ class _SettingsSubScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final tp = themeProvider;
     return Scaffold(
+      backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -6339,6 +6393,97 @@ Widget _sSubToggle(bool val, void Function(bool) onChange) => Transform.scale(
 );
 
 // ── 1. NOTIFICATION SETTINGS ─────────────────────────────────
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final VoidCallback _themeListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeListener = () { if (mounted) setState(() {}); };
+    themeProvider.addListener(_themeListener);
+  }
+
+  @override
+  void dispose() {
+    themeProvider.removeListener(_themeListener);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+
+    Widget sRow({
+      required IconData icon,
+      required String label,
+      String? subtitle,
+      Color? iconBg,
+      Color? iconColor,
+      required VoidCallback onTap,
+      bool showDivider = true,
+    }) {
+      final ic = iconColor ?? tp.iconColor;
+      final bg = iconBg ?? Colors.blueAccent.withValues(alpha: 0.10);
+      return Column(children: [
+        InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
+            child: Row(children: [
+              Container(width: 34, height: 34, decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)), child: Icon(icon, color: ic, size: tp.fs(17))),
+              const SizedBox(width: 14),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w500, color: tp.textPrimary)),
+                if (subtitle != null) ...[const SizedBox(height: 2), Text(subtitle, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary))],
+              ])),
+              Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            ]),
+          ),
+        ),
+        if (showDivider) Divider(height: 1, thickness: 0.5, indent: 52, color: tp.textSecondary.withValues(alpha: 0.13)),
+      ]);
+    }
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
+      extendBody: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: IconThemeData(color: tp.textPrimary),
+        title: Text('Settings', style: TextStyle(color: tp.textPrimary, fontWeight: FontWeight.bold, fontSize: tp.fs(18))),
+      ),
+      body: Stack(children: [
+        Positioned.fill(child: _buildBackground()),
+        SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            child: Column(children: [
+              sRow(icon: Icons.notifications_active_rounded, label: 'Notification Settings', subtitle: 'Reminders, missed dose alerts, sound, volume', iconBg: Colors.blueAccent.withValues(alpha: 0.10), iconColor: Colors.blueAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationSettingsScreen())).then((_) => setState(() {}))),
+              sRow(icon: Icons.snooze_rounded, label: 'Reminder Settings', subtitle: 'Snooze, auto-snooze, repeat', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderSettingsScreen())).then((_) => setState(() {}))),
+              sRow(icon: Icons.palette_rounded, label: 'Personalization', subtitle: 'Theme, font size', iconBg: Colors.purple.withValues(alpha: 0.10), iconColor: Colors.purple, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PersonalizationScreen())).then((_) => setState(() {}))),
+              sRow(icon: Icons.security_rounded, label: 'Privacy and Security', subtitle: 'Password, app lock, privacy policy', iconBg: Colors.redAccent.withValues(alpha: 0.10), iconColor: Colors.redAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySecurityScreen())).then((_) => setState(() {}))),
+              sRow(icon: Icons.help_outline_rounded, label: 'Help and Support', subtitle: 'Help center, contact, FAQ', iconBg: Colors.teal.withValues(alpha: 0.10), iconColor: Colors.teal, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpSupportScreen()))),
+              sRow(icon: Icons.info_outline_rounded, label: 'About App', subtitle: 'Version, developers, terms', iconBg: Colors.blueGrey.withValues(alpha: 0.10), iconColor: Colors.blueGrey, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen())), showDivider: false),
+              const SizedBox(height: 20),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class NotificationSettingsScreen extends StatefulWidget {
   const NotificationSettingsScreen({super.key});
   @override
@@ -7022,8 +7167,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _editEmergencyContact() {
-    final user = UserDatabase.currentUser;
+  // Format comma-separated phones for display
+  static String _formatPhones(String raw) {
+    if (raw.trim().isEmpty) return '—';
+    return raw.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty).join('\n');
+  }
+
+  void _editEmergencyContact() {    final user = UserDatabase.currentUser;
     if (user == null) return;
     showModalBottomSheet(
       context: context,
@@ -7343,6 +7493,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -7538,6 +7689,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               Icons.wc_outlined,
                               'GENDER',
                               user?.gender ?? '',
+                            ),
+                            _infoRow(
+                              tp,
+                              Icons.phone_outlined,
+                              'PHONE',
+                              _formatPhones(user?.phone ?? ''),
                               isLast: true,
                             ),
                           ],
@@ -7558,288 +7715,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: 28),
                   ],
 
-
                   // ── Edit Profile button ─────────────────
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: () {
-                        final user = UserDatabase.currentUser;
-                        if (user == null) return;
+                        final u = UserDatabase.currentUser;
+                        if (u == null) return;
                         showModalBottomSheet(
                           context: context,
                           backgroundColor: Colors.transparent,
                           isScrollControlled: true,
-                          builder: (_) => _EditBasicInfoSheet(
-                            user: user,
-                            onSaved: () => setState(() {}),
-                          ),
+                          builder: (_) => _EditBasicInfoSheet(user: u, onSaved: () => setState(() {})),
                         );
                       },
                       icon: const Icon(Icons.edit_rounded, size: 20),
-                      label: Text(
-                        'Edit Profile',
-                        style: TextStyle(
-                          fontSize: tp.fs(15),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      label: Text('Edit Profile', style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.w600)),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.blueAccent,
-                        side: BorderSide(
-                          color: Colors.blueAccent.withValues(alpha: 0.5),
-                          width: 1.5,
-                        ),
+                        side: BorderSide(color: Colors.blueAccent.withValues(alpha: 0.5), width: 1.5),
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 28),
 
-                  // ── Switch Account button ───────────────
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SwitchAccountScreen(),
-                        ),
-                      ),
-                      icon: const Icon(Icons.swap_horiz_rounded, size: 20),
-                      label: Text(
-                        'Switch Account',
-                        style: TextStyle(
-                          fontSize: tp.fs(15),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: tp.accentText,
-                        side: BorderSide(
-                          color: Colors.blueAccent.withValues(alpha: 0.5),
-                          width: 1.5,
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
 
-                  // ── Create Account button ──────────────────
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _showAddAccountChoice(context),
-                      icon: const Icon(Icons.person_add_rounded, size: 20),
-                      label: Text(
-                        'Create Account',
-                        style: TextStyle(
-                          fontSize: tp.fs(15),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.green,
-                        side: BorderSide(
-                          color: Colors.green.withValues(alpha: 0.5),
-                          width: 1.5,
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // ── Delete Account button ───────────────
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _confirmDeleteAccount(context, tp),
-                      icon: const Icon(Icons.delete_forever_rounded, size: 20),
-                      label: Text(
-                        'Delete Account',
-                        style: TextStyle(
-                          fontSize: tp.fs(15),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
-                        side: BorderSide(
-                          color: Colors.redAccent.withValues(alpha: 0.5),
-                          width: 1.5,
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // ── Log Out button ──────────────────────
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => showDialog(
-                        context: context,
-                        builder: (_) => Dialog(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          backgroundColor: tp.isDark
-                              ? const Color(0xFF0A1628)
-                              : Colors.white,
-                          child: Padding(
-                            padding: const EdgeInsets.all(28),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 64,
-                                  height: 64,
-                                  decoration: BoxDecoration(
-                                    color: Colors.redAccent.withValues(
-                                      alpha: 0.10,
-                                    ),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(
-                                    Icons.logout_rounded,
-                                    color: Colors.redAccent,
-                                    size: 30,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'Log Out?',
-                                  style: TextStyle(
-                                    fontSize: tp.fs(20),
-                                    fontWeight: FontWeight.bold,
-                                    color: tp.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'Are you sure you want to log out of your account?',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: tp.fs(13),
-                                    color: tp.textSecondary,
-                                    height: 1.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 26),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        onPressed: () => Navigator.pop(context),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: tp.textSecondary,
-                                          side: BorderSide(
-                                            color: tp.textSecondary.withValues(
-                                              alpha: 0.3,
-                                            ),
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 13,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'Cancel',
-                                          style: TextStyle(
-                                            fontSize: tp.fs(14),
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: ElevatedButton(
-                                        onPressed: () async {
-                                          final prefs = await SharedPreferences.getInstance();
-                                          await prefs.remove('session_email');
-                                          await prefs.remove('session_role');
-                                          UserDatabase.currentUser = null;
-                                          if (context.mounted) {
-                                            Navigator.of(context)
-                                              .pushAndRemoveUntil(
-                                                MaterialPageRoute(
-                                                  builder: (_) => const AuthScreen(),
-                                                ),
-                                                (route) => false,
-                                              );
-                                          }
-                                        },
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.redAccent,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 13,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                          ),
-                                          elevation: 0,
-                                        ),
-                                        child: Text(
-                                          'Log Out',
-                                          style: TextStyle(
-                                            fontSize: tp.fs(14),
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      icon: const Icon(Icons.logout_rounded, size: 20),
-                      label: Text(
-                        'Log Out',
-                        style: TextStyle(
-                          fontSize: tp.fs(15),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
-                        side: BorderSide(
-                          color: Colors.redAccent.withValues(alpha: 0.5),
-                          width: 1.5,
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
                 ],
               ),
             ),
@@ -8369,6 +8271,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
 
     return Scaffold(
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -10200,6 +10103,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -12406,6 +12310,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -13988,7 +13893,6 @@ class _AccountMenuSheet extends StatelessWidget {
   final String role;
   final Uint8List? profileImageBytes;
   final VoidCallback onProfileTap;
-  final VoidCallback onEditProfile;
   final VoidCallback onSwitchAccount;
   final VoidCallback onCreateAccount;
   final VoidCallback onDeleteAccount;
@@ -14002,7 +13906,6 @@ class _AccountMenuSheet extends StatelessWidget {
     required this.role,
     required this.profileImageBytes,
     required this.onProfileTap,
-    required this.onEditProfile,
     required this.onSwitchAccount,
     required this.onCreateAccount,
     required this.onDeleteAccount,
@@ -14124,12 +14027,10 @@ class _AccountMenuSheet extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(children: [
-              _menuItem(context, Icons.edit_rounded, 'Edit Profile', Colors.blueAccent, onEditProfile),
+              _menuItem(context, Icons.settings_rounded, 'Settings', Colors.blueGrey, onSettings),
               _divider(),
               _menuItem(context, Icons.swap_horiz_rounded, 'Switch Account', Colors.teal, onSwitchAccount),
               _menuItem(context, Icons.person_add_rounded, 'Create Account', Colors.green, onCreateAccount),
-              _divider(),
-              _menuItem(context, Icons.settings_rounded, 'Settings', Colors.blueGrey, onSettings),
               _divider(),
               _menuItem(context, Icons.delete_forever_rounded, 'Delete Account', Colors.redAccent, onDeleteAccount, isDestructive: true),
               _menuItem(context, Icons.logout_rounded, 'Log Out', Colors.orange, onLogout, isDestructive: true),
@@ -14248,6 +14149,7 @@ class _PatientDetailScreenState extends State<_PatientDetailScreen> with SingleT
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -14414,8 +14316,29 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
     }
   }
 
-  Future<void> _removeGuardian(Map<String, dynamic> guardian) async {
-    final tp = themeProvider;
+  Future<void> _sendEditAccessRequest(Map<String, dynamic> guardian) async {
+    final me = UserDatabase.currentUser;
+    if (me == null) return;
+    final guardianEmail = guardian['guardian_email'] as String;
+    final guardianName = guardian['guardian_name'] as String? ?? guardianEmail;
+    try {
+      await supabase.from('medication_access_requests').upsert({
+        'patient_email': me.email.toLowerCase(),
+        'patient_name': me.fullName,
+        'guardian_email': guardianEmail,
+        'status': 'pending',
+      }, onConflict: 'patient_email,guardian_email');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Request sent to $guardianName'), backgroundColor: Colors.deepPurple),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent),
+      );
+    }
+  }
+
+  Future<void> _removeGuardian(Map<String, dynamic> guardian) async {    final tp = themeProvider;
     final name = guardian['guardian_name'] ?? 'this guardian';
     final confirmed = await showDialog<bool>(
       context: context,
@@ -14688,6 +14611,23 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            // ── Request edit access button ────────────────
+            if (!canEdit)
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.send_rounded, size: 15),
+                  label: Text('Request Edit Access', style: TextStyle(fontSize: tp.fs(12), fontWeight: FontWeight.w600)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.deepPurple,
+                    side: BorderSide(color: Colors.deepPurple.withValues(alpha: 0.4)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () => _sendEditAccessRequest(g),
+                ),
+              ),
           ],
         ),
       ),

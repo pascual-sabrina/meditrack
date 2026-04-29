@@ -10,14 +10,130 @@ Widget _buildGuardianAvatar(ThemeProvider tp, double size) {
   final user = UserDatabase.currentUser;
   final name = user?.fullName ?? '';
   final initials = name.trim().split(' ').map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
+  final photoUrl = user?.photoUrl ?? '';
   return Container(
     width: size, height: size,
     decoration: BoxDecoration(
-      gradient: const LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]),
+      gradient: photoUrl.isEmpty
+          ? const LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])
+          : null,
       shape: BoxShape.circle,
     ),
-    child: Center(child: Text(initials.isNotEmpty ? initials : 'G', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.38))),
+    child: ClipOval(
+      child: photoUrl.isNotEmpty
+          ? Image.network(photoUrl, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(
+                decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])),
+                child: Center(child: Text(initials.isNotEmpty ? initials : 'G', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.38)))))
+          : Center(child: Text(initials.isNotEmpty ? initials : 'G', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.38))),
+    ),
   );
+}
+
+// Interactive guardian avatar — tappable to change photo
+class _GuardianAvatarWidget extends StatefulWidget {
+  final double size;
+  const _GuardianAvatarWidget({required this.size});
+  @override
+  State<_GuardianAvatarWidget> createState() => _GuardianAvatarWidgetState();
+}
+
+class _GuardianAvatarWidgetState extends State<_GuardianAvatarWidget> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPhoto();
+  }
+
+  Future<void> _loadPhoto() async {
+    final user = UserDatabase.currentUser;
+    if (user == null || user.photoUrl.isEmpty) return;
+    try {
+      final folder = user.email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+      final bytes = await supabase.storage.from('avatars').download('$folder/avatar.jpg');
+      if (mounted) setState(() => _bytes = bytes);
+    } catch (_) {}
+  }
+
+  Future<void> _pickAndUpload() async {
+    final tp = themeProvider;
+    final user = UserDatabase.currentUser;
+    if (user == null) return;
+
+    final src = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Container(
+        decoration: BoxDecoration(color: tp.isDark ? const Color(0xFF0A1628) : Colors.white, borderRadius: const BorderRadius.vertical(top: Radius.circular(24))),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 40, height: 4, decoration: BoxDecoration(color: tp.textSecondary.withValues(alpha: 0.3), borderRadius: BorderRadius.circular(2))),
+          const SizedBox(height: 20),
+          Text('Profile Photo', style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+          const SizedBox(height: 16),
+          ListTile(leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.blueAccent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.photo_library_rounded, color: Colors.blueAccent)), title: Text('Choose from Gallery', style: TextStyle(color: tp.textPrimary)), onTap: () => Navigator.pop(context, ImageSource.gallery)),
+          ListTile(leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.camera_alt_rounded, color: Colors.green)), title: Text('Take a Photo', style: TextStyle(color: tp.textPrimary)), onTap: () => Navigator.pop(context, ImageSource.camera)),
+        ]),
+      ),
+    );
+    if (src == null) return;
+
+    final status = src == ImageSource.camera ? await Permission.camera.request() : await Permission.photos.request();
+    if (!status.isGranted) return;
+
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: src, imageQuality: 80, maxWidth: 800);
+    if (picked == null) return;
+
+    final bytes = await picked.readAsBytes();
+    final folder = user.email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+    try {
+      await supabase.storage.from('avatars').uploadBinary('$folder/avatar.jpg', bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
+      final url = supabase.storage.from('avatars').getPublicUrl('$folder/avatar.jpg');
+      await supabase.from('users').update({'photo_url': url}).eq('email', user.email.toLowerCase()).eq('role', user.role);
+      user.photoUrl = url;
+      if (mounted) setState(() => _bytes = bytes);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload failed: $e'), backgroundColor: Colors.redAccent));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    final user = UserDatabase.currentUser;
+    final name = user?.fullName ?? '';
+    final initials = name.trim().split(' ').map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
+    final size = widget.size;
+
+    return GestureDetector(
+      onTap: _pickAndUpload,
+      child: Stack(children: [
+        Container(
+          width: size, height: size,
+          decoration: BoxDecoration(
+            gradient: _bytes == null ? const LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]) : null,
+            shape: BoxShape.circle,
+          ),
+          child: ClipOval(
+            child: _bytes != null
+                ? Image.memory(_bytes!, fit: BoxFit.cover)
+                : Center(child: Text(initials.isNotEmpty ? initials : 'G', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.38))),
+          ),
+        ),
+        Positioned(
+          bottom: 0, right: 0,
+          child: Container(
+            width: size * 0.32, height: size * 0.32,
+            decoration: BoxDecoration(color: Colors.blueAccent, shape: BoxShape.circle, border: Border.all(color: tp.isDark ? const Color(0xFF001529) : Colors.white, width: 2)),
+            child: Icon(Icons.camera_alt_rounded, color: Colors.white, size: size * 0.18),
+          ),
+        ),
+      ]),
+    );
+  }
 }
 
 // Standalone account menu for guardian screens
@@ -25,97 +141,100 @@ void _showAccountMenuStandalone(BuildContext context) {
   final user = UserDatabase.currentUser;
   if (user == null) return;
   final tp = themeProvider;
-  showModalBottomSheet(
-    context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    builder: (_) => _AccountMenuSheet(
-      tp: tp,
-      user: user,
-      fullName: user.fullName,
-      role: user.role,
-      profileImageBytes: null,
-      onProfileTap: () {
-        Navigator.pop(context);
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()));
-      },
-      onEditProfile: () {
-        Navigator.pop(context);
-        showModalBottomSheet(
-          context: context,
-          backgroundColor: Colors.transparent,
-          isScrollControlled: true,
-          builder: (_) => _EditBasicInfoSheet(user: user, onSaved: () {}),
-        );
-      },
-      onSwitchAccount: () {
-        Navigator.pop(context);
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const SwitchAccountScreen()));
-      },
-      onCreateAccount: () {
-        Navigator.pop(context);
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateAccountScreen()));
-      },
-      onDeleteAccount: () {
-        Navigator.pop(context);
-        // Show delete confirmation
-        showDialog(
-          context: context,
-          builder: (_) => Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
-            child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 64, height: 64, decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.10), shape: BoxShape.circle), child: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 30)),
-              const SizedBox(height: 16),
-              Text('Delete Account?', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
-              const SizedBox(height: 10),
-              Text('This will permanently delete your account and all data. This cannot be undone.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5)),
-              const SizedBox(height: 24),
-              Row(children: [
-                Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), style: OutlinedButton.styleFrom(foregroundColor: tp.textSecondary, side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)), padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14))))),
-                const SizedBox(width: 12),
-                Expanded(child: ElevatedButton(
-                  onPressed: () async {
-                    Navigator.pop(context);
-                    final email = user.email.toLowerCase();
-                    final role = user.role;
-                    try {
-                      await supabase.from('medicine_logs').delete().eq('user_email', email);
-                      await supabase.from('medicines').delete().eq('user_email', email);
-                      await supabase.from('users').delete().eq('email', email).eq('role', role);
-                      final prefs = await SharedPreferences.getInstance();
-                      await prefs.remove('session_email');
-                      await prefs.remove('session_role');
-                      UserDatabase.currentUser = null;
-                      MedicineStore.medicines.clear();
-                      if (context.mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const AuthScreen()), (r) => false);
-                    } catch (e) {
-                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete failed: '), backgroundColor: Colors.redAccent));
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
-                  child: Text('Delete', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
-                )),
-              ]),
-            ])),
-          ),
-        );
-      },
-      onSettings: () {
-        Navigator.pop(context);
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()));
-      },
-      onLogout: () async {
-        Navigator.pop(context);
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove('session_email');
-        await prefs.remove('session_role');
-        UserDatabase.currentUser = null;
-        MedicineStore.medicines.clear();
-        if (context.mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const AuthScreen()), (r) => false);
-      },
-    ),
-  );
+
+  // Load profile photo bytes before showing sheet
+  Future<Uint8List?> loadPhoto() async {
+    if (user.photoUrl.isEmpty) return null;
+    try {
+      final folder = user.email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+      return await supabase.storage.from('avatars').download('$folder/avatar.jpg');
+    } catch (_) { return null; }
+  }
+
+  loadPhoto().then((photoBytes) {
+    if (!context.mounted) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => _AccountMenuSheet(
+        tp: tp,
+        user: user,
+        fullName: user.fullName,
+        role: user.role,
+        profileImageBytes: photoBytes,
+        onProfileTap: () {
+          Navigator.pop(context);
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()));
+        },
+        onSwitchAccount: () {
+          Navigator.pop(context);
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const SwitchAccountScreen()));
+        },
+        onCreateAccount: () {
+          Navigator.pop(context);
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateAccountScreen()));
+        },
+        onDeleteAccount: () {
+          Navigator.pop(context);
+          showDialog(
+            context: context,
+            builder: (_) => Dialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+              child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(width: 64, height: 64, decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.10), shape: BoxShape.circle), child: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 30)),
+                const SizedBox(height: 16),
+                Text('Delete Account?', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                const SizedBox(height: 10),
+                Text('This will permanently delete your account and all data. This cannot be undone.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5)),
+                const SizedBox(height: 24),
+                Row(children: [
+                  Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), style: OutlinedButton.styleFrom(foregroundColor: tp.textSecondary, side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)), padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14))))),
+                  const SizedBox(width: 12),
+                  Expanded(child: ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      final email = user.email.toLowerCase();
+                      final role = user.role;
+                      try {
+                        await supabase.from('medicine_logs').delete().eq('user_email', email);
+                        await supabase.from('medicines').delete().eq('user_email', email);
+                        await supabase.from('users').delete().eq('email', email).eq('role', role);
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.remove('session_email');
+                        await prefs.remove('session_role');
+                        UserDatabase.currentUser = null;
+                        MedicineStore.medicines.clear();
+                        if (context.mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const AuthScreen()), (r) => false);
+                      } catch (e) {
+                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete failed: $e'), backgroundColor: Colors.redAccent));
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
+                    child: Text('Delete', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+                  )),
+                ]),
+              ])),
+            ),
+          );
+        },
+        onSettings: () {
+          Navigator.pop(context);
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+        },
+        onLogout: () async {
+          Navigator.pop(context);
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove('session_email');
+          await prefs.remove('session_role');
+          UserDatabase.currentUser = null;
+          MedicineStore.medicines.clear();
+          if (context.mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const AuthScreen()), (r) => false);
+        },
+      ),
+    );
+  });
 }
 
 // Standalone connect-via-link sheet (used outside _DashboardScreenState)
@@ -356,7 +475,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
                   const SizedBox(width: 6),
                   GestureDetector(
                     onTap: () => _showAccountMenuStandalone(context),
-                    child: _buildGuardianAvatar(tp, 42),
+                    child: _GuardianAvatarWidget(size: 42),
                   ),
                 ]),
               ),
@@ -899,7 +1018,9 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                           Container(
                             width: 44, height: 44,
                             decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                            child: Icon(Icons.medication_rounded, color: statusColor, size: 22),
+                            child: (med['image_url'] as String? ?? '').isNotEmpty
+                                ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(med['image_url'] as String, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(Icons.medication_rounded, color: statusColor, size: 22)))
+                                : Icon(Icons.medication_rounded, color: statusColor, size: 22),
                           ),
                           const SizedBox(width: 12),
                           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -938,11 +1059,8 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                                       color: Colors.teal,
                                       icon: Icons.medication_rounded,
                                     );
-                                    // Temporarily add to store for the form
-                                    final alreadyInStore = MedicineStore.medicines.any((m) => m.id == existing.id);
-                                    if (!alreadyInStore) MedicineStore.add(existing);
+                                    // Push to form — don't touch MedicineStore, reload from Supabase after
                                     await Navigator.push(context, MaterialPageRoute(builder: (_) => MedicineFormScreen(existing: existing)));
-                                    if (!alreadyInStore) MedicineStore.delete(existing.id);
                                     await _loadForPatient(_selectedEmail!);
                                   },
                                   child: Container(
@@ -1172,6 +1290,7 @@ class GuardianAlertsScreen extends StatefulWidget {
 class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
   late final VoidCallback _themeListener;
   List<_GuardianAlert> _alerts = [];
+  List<Map<String, dynamic>> _accessRequests = [];
   bool _loading = true;
 
   @override
@@ -1187,6 +1306,23 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    final me = UserDatabase.currentUser;
+
+    // Load pending access requests for this guardian
+    List<Map<String, dynamic>> requests = [];
+    if (me != null) {
+      try {
+        final rows = await supabase
+            .from('medication_access_requests')
+            .select()
+            .eq('guardian_email', me.email.toLowerCase())
+            .eq('status', 'pending')
+            .order('created_at', ascending: false);
+        requests = List<Map<String, dynamic>>.from(rows as List);
+      } catch (_) {}
+    }
+
+    // Load medication alerts
     final patients = await _loadGuardianPatients();
     final List<_GuardianAlert> alerts = [];
     final now = DateTime.now();
@@ -1200,64 +1336,79 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
 
       int missedToday = 0;
       for (final med in meds) {
-        final isActive = med['is_active'] == true;
-        if (!isActive) continue;
+        if (med['is_active'] != true) continue;
         final timeStr = med['time'] as String? ?? '';
         final medName = med['name'] as String? ?? '';
         final medMins = _GuardianDashboardScreenState._toMins(timeStr);
         final loggedToday = logs.any((l) => l['medicine_name'] == medName);
         if (!loggedToday && medMins < nowMins && (medMins - nowMins + 1440) % 1440 > 60) {
           missedToday++;
-          // Check if overdue by 30+ mins
           final overdueMins = nowMins - medMins;
           if (overdueMins >= 30) {
-            alerts.add(_GuardianAlert(
-              patientName: name,
-              message: '$name — "${med['name']}" not taken after ${overdueMins}min',
-              severity: _AlertSeverity.high,
-              time: now,
-            ));
+            alerts.add(_GuardianAlert(patientName: name, message: '$name — "${med['name']}" not taken after ${overdueMins}min', severity: _AlertSeverity.high, time: now));
           }
         }
-        // Low stock
         final pillCount = med['pill_count'] as int? ?? 0;
         if (pillCount > 0 && pillCount <= 5) {
-          alerts.add(_GuardianAlert(
-            patientName: name,
-            message: '$name — Low supply: "${med['name']}" ($pillCount pills left)',
-            severity: _AlertSeverity.medium,
-            time: now,
-          ));
+          alerts.add(_GuardianAlert(patientName: name, message: '$name — Low supply: "${med['name']}" ($pillCount pills left)', severity: _AlertSeverity.medium, time: now));
         }
       }
       if (missedToday >= 2) {
-        alerts.add(_GuardianAlert(
-          patientName: name,
-          message: '$name missed $missedToday dose${missedToday > 1 ? 's' : ''} today',
-          severity: _AlertSeverity.high,
-          time: now,
-        ));
+        alerts.add(_GuardianAlert(patientName: name, message: '$name missed $missedToday dose${missedToday > 1 ? 's' : ''} today', severity: _AlertSeverity.high, time: now));
       }
     }
 
-    // Sort: high severity first
     alerts.sort((a, b) => b.severity.index.compareTo(a.severity.index));
-    if (mounted) setState(() { _alerts = alerts; _loading = false; });
+    if (mounted) setState(() { _alerts = alerts; _accessRequests = requests; _loading = false; });
+  }
+
+  Future<void> _respondToRequest(Map<String, dynamic> req, bool accept) async {
+    final me = UserDatabase.currentUser;
+    if (me == null) return;
+    final patientEmail = req['patient_email'] as String;
+    final patientName = req['patient_name'] as String? ?? patientEmail;
+    try {
+      // Update request status
+      await supabase.from('medication_access_requests')
+          .update({'status': accept ? 'accepted' : 'declined', 'responded_at': DateTime.now().toIso8601String()})
+          .eq('patient_email', patientEmail)
+          .eq('guardian_email', me.email.toLowerCase());
+
+      if (accept) {
+        // Grant can_edit_medications in guardian_connections
+        await supabase.from('guardian_connections')
+            .update({'can_edit_medications': true})
+            .eq('patient_email', patientEmail)
+            .eq('guardian_email', me.email.toLowerCase());
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(accept ? 'Access granted to $patientName\'s medications' : 'Request declined'),
+          backgroundColor: accept ? Colors.teal : Colors.blueGrey,
+        ));
+        _load();
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
+    final totalCount = _accessRequests.length + _alerts.length;
+
     return SafeArea(child: Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
         child: Row(children: [
           Expanded(child: Text('Alerts', style: TextStyle(fontSize: tp.fs(22), fontWeight: FontWeight.bold, color: tp.textPrimary))),
-          if (_alerts.isNotEmpty)
+          if (totalCount > 0)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-              child: Text('${_alerts.length}', style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent, fontWeight: FontWeight.bold)),
+              child: Text('$totalCount', style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent, fontWeight: FontWeight.bold)),
             ),
           const SizedBox(width: 8),
           IconButton(icon: Icon(Icons.refresh_rounded, color: tp.iconColor), onPressed: _load),
@@ -1265,7 +1416,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
       ),
       Expanded(child: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _alerts.isEmpty
+          : (totalCount == 0)
               ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.check_circle_outline_rounded, size: 56, color: const Color(0xFF1B5E20).withValues(alpha: 0.5)),
                   const SizedBox(height: 12),
@@ -1273,36 +1424,92 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                 ]))
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView.separated(
+                  child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                    itemCount: _alerts.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (_, i) {
-                      final alert = _alerts[i];
-                      final color = alert.severity == _AlertSeverity.high ? const Color(0xFFB71C1C) : const Color(0xFFF57F17);
-                      final icon = alert.severity == _AlertSeverity.high ? Icons.error_rounded : Icons.warning_amber_rounded;
-                      return Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.07),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: color.withValues(alpha: 0.3)),
+                    children: [
+                      // ── Access requests (top priority) ──────
+                      if (_accessRequests.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(children: [
+                            const Icon(Icons.notifications_active_rounded, size: 14, color: Colors.deepPurple),
+                            const SizedBox(width: 6),
+                            Text('MEDICATION ACCESS REQUESTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: Colors.deepPurple, letterSpacing: 0.8)),
+                          ]),
                         ),
-                        child: Row(children: [
-                          Container(
-                            width: 40, height: 40,
-                            decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
-                            child: Icon(icon, color: color, size: 20),
+                        ..._accessRequests.map((req) {
+                          final patientName = req['patient_name'] as String? ?? req['patient_email'] as String? ?? 'Patient';
+                          final initials = patientName.trim().split(' ').map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.deepPurple.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.3)),
+                            ),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Row(children: [
+                                Container(
+                                  width: 40, height: 40,
+                                  decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]), shape: BoxShape.circle),
+                                  child: Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text(patientName, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                                  Text('Requesting edit access to their medications', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+                                ])),
+                              ]),
+                              const SizedBox(height: 12),
+                              Row(children: [
+                                Expanded(child: OutlinedButton(
+                                  onPressed: () => _respondToRequest(req, false),
+                                  style: OutlinedButton.styleFrom(foregroundColor: tp.textSecondary, side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)), padding: const EdgeInsets.symmetric(vertical: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                                  child: Text('Decline', style: TextStyle(fontSize: tp.fs(13))),
+                                )),
+                                const SizedBox(width: 10),
+                                Expanded(child: ElevatedButton(
+                                  onPressed: () => _respondToRequest(req, true),
+                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
+                                  child: Text('Accept', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold)),
+                                )),
+                              ]),
+                            ]),
+                          );
+                        }),
+                        if (_alerts.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(children: [
+                              const Icon(Icons.warning_amber_rounded, size: 14, color: Color(0xFFB71C1C)),
+                              const SizedBox(width: 6),
+                              Text('MEDICATION ALERTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: const Color(0xFFB71C1C), letterSpacing: 0.8)),
+                            ]),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(alert.message, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary, height: 1.4)),
-                            const SizedBox(height: 3),
-                            Text(DateFormat('h:mm a').format(alert.time), style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
-                          ])),
-                        ]),
-                      );
-                    },
+                        ],
+                      ],
+                      // ── Medication alerts ────────────────────
+                      ..._alerts.map((alert) {
+                        final color = alert.severity == _AlertSeverity.high ? const Color(0xFFB71C1C) : const Color(0xFFF57F17);
+                        final icon = alert.severity == _AlertSeverity.high ? Icons.error_rounded : Icons.warning_amber_rounded;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(color: color.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(16), border: Border.all(color: color.withValues(alpha: 0.3))),
+                          child: Row(children: [
+                            Container(width: 40, height: 40, decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle), child: Icon(icon, color: color, size: 20)),
+                            const SizedBox(width: 12),
+                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(alert.message, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary, height: 1.4)),
+                              const SizedBox(height: 3),
+                              Text(DateFormat('h:mm a').format(alert.time), style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                            ])),
+                          ]),
+                        );
+                      }),
+                    ],
                   ),
                 )),
     ]));
@@ -1656,7 +1863,10 @@ class _PatientMedsTabState extends State<_PatientMedsTab> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: c.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withValues(alpha: 0.25))),
             child: Row(children: [
-              Container(width: 42, height: 42, decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)), child: Icon(Icons.medication_rounded, color: c, size: 20)),
+              Container(width: 42, height: 42, decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                child: (med['image_url'] as String? ?? '').isNotEmpty
+                    ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(med['image_url'] as String, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(Icons.medication_rounded, color: c, size: 20)))
+                    : Icon(Icons.medication_rounded, color: c, size: 20)),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(medName, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
@@ -1813,6 +2023,7 @@ class _PatientProfileSheet extends StatefulWidget {
 class _PatientProfileSheetState extends State<_PatientProfileSheet> {
   Map<String, dynamic>? _userData;
   bool _loading = true;
+  Uint8List? _photoBytes;
 
   @override
   void initState() {
@@ -1831,6 +2042,15 @@ class _PatientProfileSheetState extends State<_PatientProfileSheet> {
         _userData = (rows as List).isNotEmpty ? Map<String, dynamic>.from(rows[0] as Map) : null;
         _loading = false;
       });
+      // Load profile photo
+      final photoUrl = _userData?['photo_url'] as String? ?? '';
+      if (photoUrl.isNotEmpty && mounted) {
+        try {
+          final folder = widget.patientEmail.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+          final bytes = await supabase.storage.from('avatars').download('$folder/avatar.jpg');
+          if (mounted) setState(() => _photoBytes = bytes);
+        } catch (_) {}
+      }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -1856,8 +2076,17 @@ class _PatientProfileSheetState extends State<_PatientProfileSheet> {
         // Avatar + name
         Container(
           width: 72, height: 72,
-          decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]), shape: BoxShape.circle),
-          child: Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 26))),
+          decoration: BoxDecoration(
+            gradient: _photoBytes == null
+                ? const LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])
+                : null,
+            shape: BoxShape.circle,
+          ),
+          child: ClipOval(
+            child: _photoBytes != null
+                ? Image.memory(_photoBytes!, fit: BoxFit.cover)
+                : Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 26))),
+          ),
         ),
         const SizedBox(height: 10),
         Text(widget.patientName, style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary)),
@@ -2177,6 +2406,7 @@ class _GuardianMedFormWrapperState extends State<_GuardianMedFormWrapper> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,

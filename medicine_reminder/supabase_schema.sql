@@ -100,6 +100,21 @@ create table sos_alerts (
 );
 
 -- ============================================================
+-- 6. MEDICATION ACCESS REQUESTS
+-- Patient sends a request to a guardian to allow medication editing
+-- ============================================================
+create table medication_access_requests (
+  id              uuid primary key default gen_random_uuid(),
+  patient_email   text not null,
+  patient_name    text,
+  guardian_email  text not null,
+  status          text default 'pending', -- 'pending' | 'accepted' | 'declined'
+  created_at      timestamptz default now(),
+  responded_at    timestamptz,
+  unique (patient_email, guardian_email)
+);
+
+-- ============================================================
 -- INDEXES
 -- ============================================================
 create index on medicines (user_email);
@@ -108,6 +123,8 @@ create index on medicine_logs (date);
 create index on guardian_connections (patient_email);
 create index on guardian_connections (guardian_email);
 create index on sos_alerts (patient_email);
+create index on medication_access_requests (guardian_email);
+create index on medication_access_requests (patient_email);
 
 -- ============================================================
 -- ROW LEVEL SECURITY
@@ -119,12 +136,14 @@ alter table medicines            enable row level security;
 alter table medicine_logs        enable row level security;
 alter table guardian_connections enable row level security;
 alter table sos_alerts           enable row level security;
+alter table medication_access_requests enable row level security;
 
 create policy "anon_all" on users                for all to anon using (true) with check (true);
 create policy "anon_all" on medicines            for all to anon using (true) with check (true);
 create policy "anon_all" on medicine_logs        for all to anon using (true) with check (true);
 create policy "anon_all" on guardian_connections for all to anon using (true) with check (true);
 create policy "anon_all" on sos_alerts           for all to anon using (true) with check (true);
+create policy "anon_all" on medication_access_requests for all to anon using (true) with check (true);
 
 -- ============================================================
 -- STORAGE BUCKETS
