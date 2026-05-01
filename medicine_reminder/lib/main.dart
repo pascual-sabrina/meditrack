@@ -7827,6 +7827,16 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
     super.dispose();
   }
 
+  Future<String?> _loadAccountPhoto(String email) async {
+    try {
+      final rows = await supabase.from('users').select('photo_url').eq('email', email.toLowerCase()).limit(1);
+      if (rows.isNotEmpty) {
+        return rows[0]['photo_url'] as String?;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   // ── Show bottom sheet with two options ───────────────────
   void _showAccountOptions(UserAccount acc) {
     final tp = themeProvider;
@@ -8434,35 +8444,84 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
                                       horizontal: 16,
                                       vertical: 8,
                                     ),
-                                    leading: Container(
-                                      width: 46,
-                                      height: 46,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          colors: isCurrent
-                                              ? [
-                                                  const Color(0xFF0288D1),
-                                                  const Color(0xFF00BCD4),
-                                                ]
-                                              : [
-                                                  const Color(0xFF1565C0),
-                                                  const Color(0xFF42A5F5),
-                                                ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          initials,
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: tp.fs(16),
+                                    leading: FutureBuilder<String?>(
+                                      future: _loadAccountPhoto(acc.email),
+                                      builder: (context, snapshot) {
+                                        final photoUrl = snapshot.data;
+                                        return GestureDetector(
+                                          onTap: () {
+                                            if (photoUrl != null && photoUrl.isNotEmpty) {
+                                              _openImageViewer(context, url: photoUrl);
+                                            }
+                                          },
+                                          child: Container(
+                                            width: 46,
+                                            height: 46,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              gradient: photoUrl == null || photoUrl.isEmpty
+                                                  ? LinearGradient(
+                                                      colors: isCurrent
+                                                          ? [
+                                                              const Color(0xFF0288D1),
+                                                              const Color(0xFF00BCD4),
+                                                            ]
+                                                          : [
+                                                              const Color(0xFF1565C0),
+                                                              const Color(0xFF42A5F5),
+                                                            ],
+                                                      begin: Alignment.topLeft,
+                                                      end: Alignment.bottomRight,
+                                                    )
+                                                  : null,
+                                            ),
+                                            child: ClipOval(
+                                              child: photoUrl != null && photoUrl.isNotEmpty
+                                                  ? Image.network(
+                                                      photoUrl,
+                                                      fit: BoxFit.cover,
+                                                      errorBuilder: (_, __, ___) => Container(
+                                                        decoration: BoxDecoration(
+                                                          gradient: LinearGradient(
+                                                            colors: isCurrent
+                                                                ? [
+                                                                    const Color(0xFF0288D1),
+                                                                    const Color(0xFF00BCD4),
+                                                                  ]
+                                                                : [
+                                                                    const Color(0xFF1565C0),
+                                                                    const Color(0xFF42A5F5),
+                                                                  ],
+                                                            begin: Alignment.topLeft,
+                                                            end: Alignment.bottomRight,
+                                                          ),
+                                                        ),
+                                                        child: Center(
+                                                          child: Text(
+                                                            initials,
+                                                            style: TextStyle(
+                                                              color: Colors.white,
+                                                              fontWeight: FontWeight.bold,
+                                                              fontSize: tp.fs(16),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    )
+                                                  : Center(
+                                                      child: Text(
+                                                        initials,
+                                                        style: TextStyle(
+                                                          color: Colors.white,
+                                                          fontWeight: FontWeight.bold,
+                                                          fontSize: tp.fs(16),
+                                                        ),
+                                                      ),
+                                                    ),
+                                            ),
                                           ),
-                                        ),
-                                      ),
+                                        );
+                                      },
                                     ),
                                     title: Row(
                                       children: [

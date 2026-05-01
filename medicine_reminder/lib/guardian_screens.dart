@@ -703,75 +703,92 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
       }
     }
 
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        children: [
-          // Patient info card
-          _infoCard(tp, name, email),
-          const SizedBox(height: 14),
-          // Today's status row
-          Row(children: [
-            _statTile(tp, '$taken', 'Taken', const Color(0xFF1B5E20), Icons.check_circle_rounded),
-            const SizedBox(width: 10),
-            _statTile(tp, '$missed', 'Missed', const Color(0xFFB71C1C), Icons.cancel_rounded),
-            const SizedBox(width: 10),
-            _statTile(tp, '$upcoming', 'Upcoming', const Color(0xFFF57F17), Icons.schedule_rounded),
-          ]),
-          const SizedBox(height: 14),
-          // Next schedule
-          if (nextMedName != null)
-            _nextScheduleCard(tp, nextMedName, nextMedTime ?? ''),
-          const SizedBox(height: 14),
-          // Quick med list
-          Text("Today's Patient Medicines", style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
-          const SizedBox(height: 8),
-          ...meds.map((med) {
-            final isActive = med['is_active'] == true;
-            final timeStr = med['time'] as String? ?? '';
-            final medName = med['name'] as String? ?? '';
-            final medMins = _toMins(timeStr);
-            final loggedToday = logs.any((l) => l['medicine_name'] == medName);
-            Color statusColor;
-            String statusLabel;
-            if (!isActive || loggedToday) {
-              statusColor = const Color(0xFF1B5E20); statusLabel = 'Taken';
-            } else if (medMins < nowMins && (medMins - nowMins + 1440) % 1440 > 60) {
-              statusColor = const Color(0xFFB71C1C); statusLabel = 'Missed';
-            } else {
-              statusColor = const Color(0xFFF57F17); statusLabel = 'Upcoming';
-            }
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.07),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: statusColor.withValues(alpha: 0.25)),
-              ),
-              child: Row(children: [
-                Container(width: 10, height: 10, decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle)),
+    // Load patient profile photo
+    return FutureBuilder<String?>(
+      future: _loadPatientPhoto(email),
+      builder: (context, snapshot) {
+        final photoUrl = snapshot.data;
+        return RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            children: [
+              // Patient info card
+              _infoCard(tp, name, email, photoUrl),
+              const SizedBox(height: 14),
+              // Today's status row
+              Row(children: [
+                _statTile(tp, '$taken', 'Taken', const Color(0xFF1B5E20), Icons.check_circle_rounded),
                 const SizedBox(width: 10),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(medName, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary)),
-                  Text('${med['dosage'] ?? ''} · $timeStr${(med['notes'] as String? ?? '').isNotEmpty ? ' · ${med['notes']}' : ''}',
-                      style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
-                ])),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-                  child: Text(statusLabel, style: TextStyle(fontSize: tp.fs(10), color: statusColor, fontWeight: FontWeight.w700)),
-                ),
+                _statTile(tp, '$missed', 'Missed', const Color(0xFFB71C1C), Icons.cancel_rounded),
+                const SizedBox(width: 10),
+                _statTile(tp, '$upcoming', 'Upcoming', const Color(0xFFF57F17), Icons.schedule_rounded),
               ]),
-            );
-          }),
-        ],
-      ),
+              const SizedBox(height: 14),
+              // Next schedule
+              if (nextMedName != null)
+                _nextScheduleCard(tp, nextMedName, nextMedTime ?? ''),
+              const SizedBox(height: 14),
+              // Quick med list
+              Text("Today's Patient Medicines", style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+              const SizedBox(height: 8),
+              ...meds.map((med) {
+                final isActive = med['is_active'] == true;
+                final timeStr = med['time'] as String? ?? '';
+                final medName = med['name'] as String? ?? '';
+                final medMins = _toMins(timeStr);
+                final loggedToday = logs.any((l) => l['medicine_name'] == medName);
+                Color statusColor;
+                String statusLabel;
+                if (!isActive || loggedToday) {
+                  statusColor = const Color(0xFF1B5E20); statusLabel = 'Taken';
+                } else if (medMins < nowMins && (medMins - nowMins + 1440) % 1440 > 60) {
+                  statusColor = const Color(0xFFB71C1C); statusLabel = 'Missed';
+                } else {
+                  statusColor = const Color(0xFFF57F17); statusLabel = 'Upcoming';
+                }
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.07),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.25)),
+                  ),
+                  child: Row(children: [
+                    Container(width: 10, height: 10, decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle)),
+                    const SizedBox(width: 10),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(medName, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary)),
+                      Text('${med['dosage'] ?? ''} · $timeStr${(med['notes'] as String? ?? '').isNotEmpty ? ' · ${med['notes']}' : ''}',
+                          style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                    ])),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                      child: Text(statusLabel, style: TextStyle(fontSize: tp.fs(10), color: statusColor, fontWeight: FontWeight.w700)),
+                    ),
+                  ]),
+                );
+              }),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  Widget _infoCard(ThemeProvider tp, String name, String email) {
+  Future<String?> _loadPatientPhoto(String email) async {
+    try {
+      final rows = await supabase.from('users').select('photo_url').eq('email', email.toLowerCase()).limit(1);
+      if (rows.isNotEmpty) {
+        return rows[0]['photo_url'] as String?;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Widget _infoCard(ThemeProvider tp, String name, String email, String? photoUrl) {
     final initials = name.trim().split(' ').map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
     return Container(
       padding: const EdgeInsets.all(16),
@@ -781,10 +798,33 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
         border: Border.all(color: tp.glassBorder, width: tp.glassBorderWidth),
       ),
       child: Row(children: [
-        Container(
-          width: 52, height: 52,
-          decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]), shape: BoxShape.circle),
-          child: Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18))),
+        GestureDetector(
+          onTap: () {
+            if (photoUrl != null && photoUrl.isNotEmpty) {
+              _openImageViewer(context, url: photoUrl);
+            }
+          },
+          child: Container(
+            width: 52, height: 52,
+            decoration: BoxDecoration(
+              gradient: photoUrl == null || photoUrl.isEmpty
+                  ? const LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])
+                  : null,
+              shape: BoxShape.circle,
+            ),
+            child: ClipOval(
+              child: photoUrl != null && photoUrl.isNotEmpty
+                  ? Image.network(
+                      photoUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])),
+                        child: Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18))),
+                      ),
+                    )
+                  : Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18))),
+            ),
+          ),
         ),
         const SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2218,6 +2258,7 @@ class _GuardianPatientsCard extends StatefulWidget {
 
 class _GuardianPatientsCardState extends State<_GuardianPatientsCard> {
   List<Map<String, dynamic>> _patients = [];
+  Map<String, String?> _patientPhotos = {}; // email -> photo_url
   bool _loading = true;
 
   @override
@@ -2225,7 +2266,23 @@ class _GuardianPatientsCardState extends State<_GuardianPatientsCard> {
 
   Future<void> _load() async {
     final p = await _loadGuardianPatients();
-    if (mounted) setState(() { _patients = p; _loading = false; });
+    // Load photos for all patients
+    final photos = <String, String?>{};
+    for (final patient in p) {
+      final email = patient['patient_email'] as String;
+      photos[email] = await _loadPatientPhoto(email);
+    }
+    if (mounted) setState(() { _patients = p; _patientPhotos = photos; _loading = false; });
+  }
+
+  Future<String?> _loadPatientPhoto(String email) async {
+    try {
+      final rows = await supabase.from('users').select('photo_url').eq('email', email.toLowerCase()).limit(1);
+      if (rows.isNotEmpty) {
+        return rows[0]['photo_url'] as String?;
+      }
+    } catch (_) {}
+    return null;
   }
 
   @override
@@ -2267,16 +2324,40 @@ class _GuardianPatientsCardState extends State<_GuardianPatientsCard> {
                 final p = _patients[i];
                 final name = p['patient_name'] as String? ?? p['patient_email'] as String? ?? '';
                 final email = p['patient_email'] as String? ?? '';
+                final photoUrl = _patientPhotos[email];
                 final initials = name.trim().split(' ').map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
                 final isLast = i == _patients.length - 1;
                 return Column(children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Row(children: [
-                      Container(
-                        width: 38, height: 38,
-                        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]), shape: BoxShape.circle),
-                        child: Center(child: Text(initials.isNotEmpty ? initials : 'P', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
+                      GestureDetector(
+                        onTap: () {
+                          if (photoUrl != null && photoUrl.isNotEmpty) {
+                            _openImageViewer(context, url: photoUrl);
+                          }
+                        },
+                        child: Container(
+                          width: 38, height: 38,
+                          decoration: BoxDecoration(
+                            gradient: photoUrl == null || photoUrl.isEmpty
+                                ? const LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])
+                                : null,
+                            shape: BoxShape.circle,
+                          ),
+                          child: ClipOval(
+                            child: photoUrl != null && photoUrl.isNotEmpty
+                                ? Image.network(
+                                    photoUrl,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])),
+                                      child: Center(child: Text(initials.isNotEmpty ? initials : 'P', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
+                                    ),
+                                  )
+                                : Center(child: Text(initials.isNotEmpty ? initials : 'P', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
