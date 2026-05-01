@@ -10857,6 +10857,178 @@ class _MedsScreenState extends State<MedsScreen>
     _refresh();
   }
 
+  Widget _buildCompletedByMonth(ThemeProvider tp, List<Medicine> completedMeds) {
+    // Group completed medicines by month
+    final Map<String, List<Medicine>> groupedByMonth = {};
+    
+    for (final med in completedMeds) {
+      if (med.completedAt.isEmpty) continue;
+      try {
+        final completedDate = DateTime.parse(med.completedAt).toLocal();
+        final monthKey = DateFormat('MMMM yyyy').format(completedDate);
+        groupedByMonth.putIfAbsent(monthKey, () => []);
+        groupedByMonth[monthKey]!.add(med);
+      } catch (_) {
+        // Skip medicines with invalid dates
+      }
+    }
+    
+    if (groupedByMonth.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.check_circle_outline_rounded,
+              size: 64,
+              color: tp.textSecondary.withValues(alpha: 0.3),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'No completed medicines',
+              style: TextStyle(
+                fontSize: tp.fs(16),
+                color: tp.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Medicines you mark as done will appear here',
+              style: TextStyle(
+                fontSize: tp.fs(13),
+                color: tp.textSecondary.withValues(alpha: 0.7),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    
+    // Sort months (most recent first)
+    final sortedMonths = groupedByMonth.keys.toList()..sort((a, b) {
+      try {
+        final dateA = DateFormat('MMMM yyyy').parse(a);
+        final dateB = DateFormat('MMMM yyyy').parse(b);
+        return dateB.compareTo(dateA);
+      } catch (_) {
+        return 0;
+      }
+    });
+    
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      itemCount: sortedMonths.length,
+      itemBuilder: (_, monthIndex) {
+        final monthKey = sortedMonths[monthIndex];
+        final monthMeds = groupedByMonth[monthKey]!;
+        
+        // Sort medicines within month by completion date (most recent first)
+        monthMeds.sort((a, b) {
+          try {
+            final dateA = DateTime.parse(a.completedAt);
+            final dateB = DateTime.parse(b.completedAt);
+            return dateB.compareTo(dateA);
+          } catch (_) {
+            return 0;
+          }
+        });
+        
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Month header
+            Padding(
+              padding: EdgeInsets.fromLTRB(4, monthIndex == 0 ? 0 : 16, 4, 12),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF1B5E20), Color(0xFF4CAF50)],
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.calendar_month_rounded, color: Colors.white, size: 14),
+                        const SizedBox(width: 6),
+                        Text(
+                          monthKey,
+                          style: TextStyle(
+                            fontSize: tp.fs(13),
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: tp.glassColor,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: tp.glassBorder),
+                    ),
+                    child: Text(
+                      '${monthMeds.length} ${monthMeds.length == 1 ? 'medicine' : 'medicines'}',
+                      style: TextStyle(
+                        fontSize: tp.fs(11),
+                        color: tp.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Medicines for this month
+            ...monthMeds.asMap().entries.map((entry) {
+              final i = entry.key;
+              final med = entry.value;
+              
+              return Padding(
+                padding: EdgeInsets.only(bottom: i == monthMeds.length - 1 ? 0 : 10),
+                child: _MedCard(
+                  med: med,
+                  onEdit: () => _openForm(existing: med),
+                  onDelete: () => _confirmDelete(med),
+                  onToggleActive: () {
+                    final nowDone = !med.isDone;
+                    final completedAt = nowDone ? DateTime.now().toIso8601String() : '';
+                    med.isDone = nowDone;
+                    med.completedAt = completedAt;
+                    supabase.from('medicines').update({
+                      'is_active': !nowDone,
+                      'completed_at': completedAt.isEmpty ? null : completedAt,
+                    }).eq('id', med.id);
+                    if (nowDone) {
+                      final now = DateTime.now();
+                      supabase.from('medicine_logs').insert({
+                        'medicine_id':   med.id,
+                        'medicine_name': med.name,
+                        'dosage':        med.dosage,
+                        'taken_at':      now.toIso8601String(),
+                        'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
+                        'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
+                        'status':        'taken',
+                      });
+                    }
+                    _refresh();
+                  },
+                ),
+              );
+            }).toList(),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
@@ -11110,41 +11282,43 @@ class _MedsScreenState extends State<MedsScreen>
                       ],
                     ),
                   )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                    itemCount: meds.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (ctx, i) => _MedCard(
-                      med: meds[i],
-                      onEdit: () => _openForm(existing: meds[i]),
-                      onDelete: () => _confirmDelete(meds[i]),
-                      onToggleActive: () {
-                        final med = meds[i];
-                        final nowDone = !med.isDone;
-                        final completedAt = nowDone ? DateTime.now().toIso8601String() : '';
-                        med.isDone = nowDone;
-                        med.completedAt = completedAt;
-                        supabase.from('medicines').update({
-                          'is_active': !nowDone,
-                          'completed_at': completedAt.isEmpty ? null : completedAt,
-                        }).eq('id', med.id);
-                        // Only log as taken when marking done, never when reactivating
-                        if (nowDone) {
-                          final now = DateTime.now();
-                          supabase.from('medicine_logs').insert({
-                            'medicine_id':   med.id,
-                            'medicine_name': med.name,
-                            'dosage':        med.dosage,
-                            'taken_at':      now.toIso8601String(),
-                            'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
-                            'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
-                            'status':        'taken',
-                          });
-                        }
-                        _refresh();
-                      },
-                    ),
-                  ),
+                : _tabCtrl.index == 2 // Completed tab
+                    ? _buildCompletedByMonth(tp, meds)
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                        itemCount: meds.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (ctx, i) => _MedCard(
+                          med: meds[i],
+                          onEdit: () => _openForm(existing: meds[i]),
+                          onDelete: () => _confirmDelete(meds[i]),
+                          onToggleActive: () {
+                            final med = meds[i];
+                            final nowDone = !med.isDone;
+                            final completedAt = nowDone ? DateTime.now().toIso8601String() : '';
+                            med.isDone = nowDone;
+                            med.completedAt = completedAt;
+                            supabase.from('medicines').update({
+                              'is_active': !nowDone,
+                              'completed_at': completedAt.isEmpty ? null : completedAt,
+                            }).eq('id', med.id);
+                            // Only log as taken when marking done, never when reactivating
+                            if (nowDone) {
+                              final now = DateTime.now();
+                              supabase.from('medicine_logs').insert({
+                                'medicine_id':   med.id,
+                                'medicine_name': med.name,
+                                'dosage':        med.dosage,
+                                'taken_at':      now.toIso8601String(),
+                                'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
+                                'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
+                                'status':        'taken',
+                              });
+                            }
+                            _refresh();
+                          },
+                        ),
+                      ),
           ),
         ],
       ),
