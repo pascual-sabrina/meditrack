@@ -11629,17 +11629,34 @@ class _MedsScreenState extends State<MedsScreen>
 
   List<Medicine> get _filtered {
     final q = _searchQuery.toLowerCase();
-    return MedicineStore.medicines.where((m) {
-      final matchSearch =
-          q.isEmpty ||
+    final list = MedicineStore.medicines.where((m) {
+      final matchSearch = q.isEmpty ||
           m.name.toLowerCase().contains(q) ||
           m.category.toLowerCase().contains(q) ||
           m.dosage.toLowerCase().contains(q);
       final tab = _tabCtrl.index;
-      final matchTab =
-          tab == 0 || (tab == 1 && m.isActive) || (tab == 2 && !m.isActive);
+      final matchTab = tab == 0 || (tab == 1 && m.isActive) || (tab == 2 && !m.isActive);
       return matchSearch && matchTab;
     }).toList();
+    switch (_sortOption) {
+      case 'Name A\u2013Z':
+        list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      case 'Name Z\u2013A':
+        list.sort((a, b) => b.name.toLowerCase().compareTo(a.name.toLowerCase()));
+      case 'Time (Earliest)':
+        list.sort((a, b) => a.time.compareTo(b.time));
+      case 'Time (Latest)':
+        list.sort((a, b) => b.time.compareTo(a.time));
+      case 'Dosage A\u2013Z':
+        list.sort((a, b) => a.dosage.toLowerCase().compareTo(b.dosage.toLowerCase()));
+      case 'Type A\u2013Z':
+        list.sort((a, b) => a.type.toLowerCase().compareTo(b.type.toLowerCase()));
+      case 'Recently Added':
+        list.sort((a, b) => b.startDate.compareTo(a.startDate));
+      case 'Oldest Added':
+        list.sort((a, b) => a.startDate.compareTo(b.startDate));
+    }
+    return list;
   }
 
   void _refresh() {
@@ -11761,74 +11778,74 @@ class _MedsScreenState extends State<MedsScreen>
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (_) => Container(
-        decoration: BoxDecoration(
-          color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40, height: 4,
-                decoration: BoxDecoration(
-                  color: tp.textSecondary.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2),
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Container(
+          decoration: BoxDecoration(
+            color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(ctx).viewInsets.bottom + 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40, height: 4,
+                  decoration: BoxDecoration(
+                    color: tp.textSecondary.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text('Sort by', style: TextStyle(fontSize: tp.fs(17), fontWeight: FontWeight.bold, color: tp.textPrimary)),
-            const SizedBox(height: 12),
-            ..._sortOptions.map((opt) {
-              final selected = opt == _sortOption;
-              return GestureDetector(
-                onTap: () {
-                  setState(() => _sortOption = opt);
-                  Navigator.pop(context);
-                },
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? const Color(0xFF0288D1).withValues(alpha: 0.12)
-                        : tp.glassColor,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
+              const SizedBox(height: 16),
+              Text('Sort by', style: TextStyle(fontSize: tp.fs(17), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+              const SizedBox(height: 12),
+              ..._sortOptions.map((opt) {
+                final selected = opt == _sortOption;
+                return GestureDetector(
+                  onTap: () {
+                    setState(() => _sortOption = opt);
+                    setSheet(() {});
+                    Navigator.pop(ctx);
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
                       color: selected
-                          ? const Color(0xFF0288D1).withValues(alpha: 0.5)
-                          : tp.glassBorder,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _sortIcon(opt),
-                        size: 18,
-                        color: selected ? const Color(0xFF0288D1) : tp.textSecondary,
+                          ? const Color(0xFF0288D1).withValues(alpha: 0.12)
+                          : tp.glassColor,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected
+                            ? const Color(0xFF0288D1).withValues(alpha: 0.5)
+                            : tp.glassBorder,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          opt,
-                          style: TextStyle(
-                            fontSize: tp.fs(14),
-                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                            color: selected ? const Color(0xFF0288D1) : tp.textPrimary,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(_sortIcon(opt), size: 18, color: selected ? const Color(0xFF0288D1) : tp.textSecondary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            opt,
+                            style: TextStyle(
+                              fontSize: tp.fs(14),
+                              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                              color: selected ? const Color(0xFF0288D1) : tp.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                      if (selected) const Icon(Icons.check_rounded, size: 18, color: Color(0xFF0288D1)),
-                    ],
+                        if (selected) const Icon(Icons.check_rounded, size: 18, color: Color(0xFF0288D1)),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            }),
-          ],
+                );
+              }),
+            ],
+          ),
         ),
       ),
     );
