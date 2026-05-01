@@ -18,13 +18,25 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 part 'guardian_screens.dart';
 
-// ── Password hashing (SHA-256) ────────────────────────────
+// -- Password hashing (SHA-256) ----------------------------
 String hashPassword(String password) {
   final bytes = utf8.encode(password);
   return sha256.convert(bytes).toString();
 }
 
-// ── Capitalize first letter of every word ─────────────────
+
+// -- Extract patient email from a share link ---------------
+String? extractPatientEmail(String input) {
+  final trimmed = input.trim();
+  try {
+    final uri = Uri.parse(trimmed);
+    final email = uri.queryParameters['patient'];
+    if (email != null && email.contains('@')) return Uri.decodeComponent(email).toLowerCase();
+  } catch (_) {}
+  if (trimmed.contains('@') && trimmed.contains('.')) return trimmed.toLowerCase();
+  return null;
+}
+// -- Capitalize first letter of every word -----------------
 class CapitalizeWordsFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -45,7 +57,7 @@ class CapitalizeWordsFormatter extends TextInputFormatter {
   }
 }
 
-// ── Capitalize first letter of each sentence ──────────────
+// -- Capitalize first letter of each sentence --------------
 class CapitalizeSentencesFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -59,7 +71,7 @@ class CapitalizeSentencesFormatter extends TextInputFormatter {
   }
 }
 
-// ── Force all characters to uppercase ─────────────────────
+// -- Force all characters to uppercase ---------------------
 class UpperCaseTextFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -74,7 +86,7 @@ class UpperCaseTextFormatter extends TextInputFormatter {
 }
 
 //////////////////////////////////////////////////////////////
-// 🎨 THEME PROVIDER
+// ?? THEME PROVIDER
 //////////////////////////////////////////////////////////////
 
 class ThemeProvider extends ChangeNotifier {
@@ -112,7 +124,7 @@ class ThemeProvider extends ChangeNotifier {
     _saveSettings();
   }
 
-  // ── Notification Settings ─────────────────────────────
+  // -- Notification Settings -----------------------------
   bool medicineReminders = true;
   bool missedDoseAlerts = true;
   // alarmSound: 0 = Default, 1 = From Files
@@ -120,38 +132,38 @@ class ThemeProvider extends ChangeNotifier {
   static const List<String> alarmSoundLabels = ['Default', 'From Files'];
   bool vibration = true;
   // snoozeDuration slider
-  double snoozeDurationMin = 10; // 5–30 mins
-  int snoozeCount = 3; // 0–10 snoozes
+  double snoozeDurationMin = 10; // 5�30 mins
+  int snoozeCount = 3; // 0�10 snoozes
 
-  // ── Reminder Settings ─────────────────────────────────
+  // -- Reminder Settings ---------------------------------
   bool autoSnooze = false;
   bool repeatUntilTaken = true;
-  // notificationVolume: 0–10 steps (0%–100%)
+  // notificationVolume: 0�10 steps (0%�100%)
   static const int volumeSteps = 11;
   int notificationVolumeIndex = 8; // default ~80%
   static const List<String> volumeLabels = [
     '0%', '10%', '20%', '30%', '40%', '50%', '60%', '70%', '80%', '90%', '100%',
   ];
 
-  // ── Personalization ───────────────────────────────────
+  // -- Personalization -----------------------------------
   // language index
   int languageIndex = 0;
   static const List<Map<String, String>> languages = [
-    {'name': 'English',    'flag': '🇺🇸', 'code': 'en'},
-    {'name': 'Filipino',   'flag': '🇵🇭', 'code': 'fil'},
-    {'name': 'Korean',     'flag': '🇰🇷', 'code': 'ko'},
-    {'name': 'Japanese',   'flag': '🇯🇵', 'code': 'ja'},
-    {'name': 'Spanish',    'flag': '🇪🇸', 'code': 'es'},
-    {'name': 'French',     'flag': '🇫🇷', 'code': 'fr'},
-    {'name': 'German',     'flag': '🇩🇪', 'code': 'de'},
-    {'name': 'Chinese',    'flag': '🇨🇳', 'code': 'zh'},
-    {'name': 'Arabic',     'flag': '🇸🇦', 'code': 'ar'},
-    {'name': 'Hindi',      'flag': '🇮🇳', 'code': 'hi'},
-    {'name': 'Portuguese', 'flag': '🇧🇷', 'code': 'pt'},
-    {'name': 'Indonesian', 'flag': '🇮🇩', 'code': 'id'},
-    {'name': 'Malay',      'flag': '🇲🇾', 'code': 'ms'},
-    {'name': 'Thai',       'flag': '🇹🇭', 'code': 'th'},
-    {'name': 'Vietnamese', 'flag': '🇻🇳', 'code': 'vi'},
+    {'name': 'English',    'flag': '????', 'code': 'en'},
+    {'name': 'Filipino',   'flag': '????', 'code': 'fil'},
+    {'name': 'Korean',     'flag': '????', 'code': 'ko'},
+    {'name': 'Japanese',   'flag': '????', 'code': 'ja'},
+    {'name': 'Spanish',    'flag': '????', 'code': 'es'},
+    {'name': 'French',     'flag': '????', 'code': 'fr'},
+    {'name': 'German',     'flag': '????', 'code': 'de'},
+    {'name': 'Chinese',    'flag': '????', 'code': 'zh'},
+    {'name': 'Arabic',     'flag': '????', 'code': 'ar'},
+    {'name': 'Hindi',      'flag': '????', 'code': 'hi'},
+    {'name': 'Portuguese', 'flag': '????', 'code': 'pt'},
+    {'name': 'Indonesian', 'flag': '????', 'code': 'id'},
+    {'name': 'Malay',      'flag': '????', 'code': 'ms'},
+    {'name': 'Thai',       'flag': '????', 'code': 'th'},
+    {'name': 'Vietnamese', 'flag': '????', 'code': 'vi'},
   ];
 
   Locale get locale {
@@ -159,7 +171,7 @@ class ThemeProvider extends ChangeNotifier {
     return Locale(code);
   }
 
-  // ── Privacy & Security ────────────────────────────────
+  // -- Privacy & Security --------------------------------
   // appLock: 0=Off, 1=PIN4, 2=PIN8, 3=Fingerprint
   int appLockMode = 0;
   String appLockPin = '';
@@ -249,7 +261,7 @@ class ThemeProvider extends ChangeNotifier {
 final themeProvider = ThemeProvider();
 
 //////////////////////////////////////////////////////////////
-// 🗄️ USER DATABASE SYSTEM
+// ??? USER DATABASE SYSTEM
 //////////////////////////////////////////////////////////////
 
 class UserAccount {
@@ -337,7 +349,7 @@ class UserDatabase {
 }
 
 //////////////////////////////////////////////////////////////
-// 💊 MEDICINE MODEL
+// ?? MEDICINE MODEL
 //////////////////////////////////////////////////////////////
 
 class Medicine {
@@ -470,7 +482,7 @@ Future<void> addMedicineToSupabase(Medicine med) async {
   await supabase.from('medicines').insert(map);
 }
 
-/// Update the is_taken_from_device flag — called when hardware/prototype syncs
+/// Update the is_taken_from_device flag � called when hardware/prototype syncs
 Future<void> updateMedicineTakenFromDevice(String medicineId, {required bool isTaken}) async {
   await supabase
       .from('medicines')
@@ -641,7 +653,7 @@ class _MyAppState extends State<MyApp> {
 }
 
 //////////////////////////////////////////////////////////////
-// 🚀 ONBOARDING SCREEN
+// ?? ONBOARDING SCREEN
 //////////////////////////////////////////////////////////////
 
 class OnboardingScreen extends StatefulWidget {
@@ -1002,11 +1014,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 }
 
 //////////////////////////////////////////////////////////////
-// 🎨 THEME PROVIDER
+// ?? THEME PROVIDER
 //////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////
-// 🔔 NOTIFICATION PERMISSION SCREEN
+// ?? NOTIFICATION PERMISSION SCREEN
 //////////////////////////////////////////////////////////////
 
 class NotificationPermissionScreen extends StatefulWidget {
@@ -1189,7 +1201,7 @@ class _NotificationPermissionScreenState extends State<NotificationPermissionScr
 }
 
 //////////////////////////////////////////////////////////////
-// 🔐 AUTH SCREEN
+// ?? AUTH SCREEN
 //////////////////////////////////////////////////////////////
 
 class AuthScreen extends StatefulWidget {
@@ -1309,7 +1321,7 @@ class _AuthScreenState extends State<AuthScreen>
       _passCtrl.clear();
       if (mounted) {
         if (widget.isAddAccountMode) {
-          // Switch account mode — go to Dashboard clearing the whole stack
+          // Switch account mode � go to Dashboard clearing the whole stack
           Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(builder: (_) => const DashboardScreen()),
             (route) => false,
@@ -1394,7 +1406,7 @@ class _AuthScreenState extends State<AuthScreen>
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // ── Logo + title ────────────────
+                              // -- Logo + title ----------------
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -1438,7 +1450,7 @@ class _AuthScreenState extends State<AuthScreen>
                               ),
                               const SizedBox(height: 28),
 
-                              // ── Fields ──────────────────────
+                              // -- Fields ----------------------
                               _buildTextField(
                                 controller: _emailCtrl,
                                 hint: "Email Address",
@@ -1589,7 +1601,7 @@ class _AuthScreenState extends State<AuthScreen>
   }
 }
 
-// ── Sweeping light border painter ─────────────────────────
+// -- Sweeping light border painter -------------------------
 class _SweepBorderPainter extends CustomPainter {
   final double progress;
   final double radius;
@@ -1608,7 +1620,7 @@ class _SweepBorderPainter extends CustomPainter {
       Radius.circular(borderRadius),
     );
 
-    // Base border — very faint, always visible
+    // Base border � very faint, always visible
     final basePaint = Paint()
       ..color = const Color(0xFF0288D1).withValues(alpha: 0.20)
       ..style = PaintingStyle.stroke
@@ -1634,7 +1646,7 @@ class _SweepBorderPainter extends CustomPainter {
       segment.addPath(pathMetrics.extractPath(0, endDist - total), Offset.zero);
     }
 
-    // Draw glow layers — outermost widest and faintest, innermost sharp
+    // Draw glow layers � outermost widest and faintest, innermost sharp
     for (int i = 3; i >= 0; i--) {
       final t = i / 3.0;
       final strokeW = 1.0 + t * 5.0;
@@ -1680,7 +1692,7 @@ class _SweepBorderPainter extends CustomPainter {
 }
 
 //////////////////////////////////////////////////////////////
-// 📝 CREATE ACCOUNT SCREEN
+// ?? CREATE ACCOUNT SCREEN
 //////////////////////////////////////////////////////////////
 
 class CreateAccountScreen extends StatefulWidget {
@@ -2188,7 +2200,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 }
 
 //////////////////////////////////////////////////////////////
-// 🔑 FORGOT PASSWORD SCREEN
+// ?? FORGOT PASSWORD SCREEN
 //////////////////////////////////////////////////////////////
 
 class ForgotPasswordScreen extends StatefulWidget {
@@ -2426,7 +2438,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 }
 
 //////////////////////////////////////////////////////////////
-// 📅 DASHBOARD SCREEN
+// ?? DASHBOARD SCREEN
 //////////////////////////////////////////////////////////////
 
 class DashboardScreen extends StatefulWidget {
@@ -2472,7 +2484,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _onItemTapped(int index) => setState(() => selectedIndex = index);
 
-  // ── Time-based greeting ───────────────────────────────────
+  // -- Time-based greeting -----------------------------------
   String _timeGreeting() {
     final h = DateTime.now().hour;
     if (h >= 5 && h < 12) return 'Good Morning';
@@ -2499,42 +2511,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   static const List<String> _messages = [
     'Hope you have a wonderful day ahead!',
-    'Stay healthy and keep smiling today. 😊',
-    'Remember to take your medicines on time! 💊',
-    "You're doing amazing — keep it up! 💪",
+    'Stay healthy and keep smiling today. ??',
+    'Remember to take your medicines on time! ??',
+    "You're doing amazing � keep it up! ??",
     'Wishing you a day full of good health.',
     'Small steps every day lead to big changes.',
-    'Stay hydrated and take care of yourself! 💧',
-    'A healthy you is a happy you. 🌈',
+    'Stay hydrated and take care of yourself! ??',
+    'A healthy you is a happy you. ??',
     'Today is a great day to feel your best!',
-    'Sending you positive vibes today! ✨',
-    'Take care of your body — it is your home.',
-    "One day at a time — you've got this!",
+    'Sending you positive vibes today! ?',
+    'Take care of your body � it is your home.',
+    "One day at a time � you've got this!",
     'Your health journey matters. Keep going!',
-    'Every dose on time is a win. 🏆',
+    'Every dose on time is a win. ??',
     'Breathe deep, stay calm, have a great day.',
-    'Make today count — you deserve the best!',
-    'Good health is the greatest wealth. 🌻',
-    'Believe in yourself — today is your day!',
-    "Life's better when you're feeling well! 🌸",
-    'Stay consistent — your future self will thank you.',
-    "You're stronger than you think. Keep shining! ✨",
-    'Enjoy today to the fullest — you deserve it.',
+    'Make today count � you deserve the best!',
+    'Good health is the greatest wealth. ??',
+    'Believe in yourself � today is your day!',
+    "Life's better when you're feeling well! ??",
+    'Stay consistent � your future self will thank you.',
+    "You're stronger than you think. Keep shining! ?",
+    'Enjoy today to the fullest � you deserve it.',
     'Your wellness is our priority. Have a great day!',
-    "Don't forget: rest is part of healing too. 💙",
+    "Don't forget: rest is part of healing too. ??",
     'Great days start with healthy habits!',
     "We're rooting for you every step of the way.",
-    'Cherish your health — it is your greatest asset.',
+    'Cherish your health � it is your greatest asset.',
     'A little progress each day adds up to big results.',
     'Keep going!. Every step forward counts!',
-    'Here is to a happy, healthy day ahead! 🌟',
+    'Here is to a happy, healthy day ahead! ??',
   ];
 
   String _dailyMessage(String name) {
     return _messages[Random().nextInt(_messages.length)];
   }
 
-  // ── Facebook-style account menu ─────────────────────────
+  // -- Facebook-style account menu -------------------------
   void _showAccountMenu(BuildContext context) {
     final tp = themeProvider;
     final user = UserDatabase.currentUser;
@@ -2764,7 +2776,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── PILL-STYLE NAVIGATION BAR ────────────────────────────
+  // -- PILL-STYLE NAVIGATION BAR ----------------------------
 
   Widget _buildPillNavBar(ThemeProvider tp, [bool isGuardianOrFamily = false]) {
     final items = isGuardianOrFamily
@@ -2839,7 +2851,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── MAIN DASHBOARD ──────────────────────────────────────
+  // -- MAIN DASHBOARD --------------------------------------
 
   Widget _buildMainDashboard(String firstName) {
     final tp = themeProvider;
@@ -2849,7 +2861,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return SafeArea(
       child: CustomScrollView(
         slivers: [
-          // ── Header ──────────────────────────────────────
+          // -- Header --------------------------------------
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
@@ -2891,7 +2903,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
 
-          // ── Greeting card ──────────────────────────────
+          // -- Greeting card ------------------------------
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
@@ -2960,7 +2972,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
 
-          // ── "Today's Medicines" label ──────────────────
+          // -- "Today's Medicines" label ------------------
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
@@ -2975,7 +2987,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
 
-          // ── Priority medicine box (next to take) ──────────
+          // -- Priority medicine box (next to take) ----------
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
@@ -3033,7 +3045,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
 
-          // ── Remaining count hint ──────────────────────────
+          // -- Remaining count hint --------------------------
           if (activeMeds.length > 1)
             SliverToBoxAdapter(
               child: Padding(
@@ -3076,7 +3088,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
 
-          // ── Compact full-month calendar ────────────────
+          // -- Compact full-month calendar ----------------
           // (removed)
 
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
@@ -3084,9 +3096,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
-
-  // ── PRIORITY MEDICINE BOX ───────────────────────────────
-
   Widget _buildPriorityMedBox(Medicine med, ThemeProvider tp) {
     final color = med.color;
     return ClipRRect(
@@ -3202,7 +3211,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${med.dosage} · ${med.type}',
+                          '${med.dosage} � ${med.type}',
                           style: TextStyle(
                             fontSize: tp.fs(12),
                             color: tp.textSecondary,
@@ -3231,7 +3240,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── GUARDIAN / FAMILY MONITORING DASHBOARD ──────────────
+  // -- GUARDIAN / FAMILY MONITORING DASHBOARD --------------
 
   Widget _buildGuardianMonitoringDashboard(String firstName, String role) {
     final tp = themeProvider;
@@ -3253,7 +3262,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('MediTrack', style: TextStyle(fontSize: tp.fs(24), fontWeight: FontWeight.bold, color: tp.textPrimary)),
-                          Text('$role Dashboard · $firstName', style: TextStyle(color: tp.textSecondary, fontSize: tp.fs(13))),
+                          Text('$role Dashboard � $firstName', style: TextStyle(color: tp.textSecondary, fontSize: tp.fs(13))),
                         ],
                       ),
                       Row(children: [
@@ -3292,7 +3301,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         Expanded(child: Text(
                           role == 'Guardian'
                               ? 'You are monitoring ${patients.length} patient${patients.length == 1 ? '' : 's'}'
-                              : 'Family member view — ${patients.length} connected patient${patients.length == 1 ? '' : 's'}',
+                              : 'Family member view � ${patients.length} connected patient${patients.length == 1 ? '' : 's'}',
                           style: TextStyle(fontSize: tp.fs(13), color: tp.textPrimary, fontWeight: FontWeight.w500),
                         )),
                       ],
@@ -3405,7 +3414,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  // ── Parse patient email from a share link ────────────────
+  // -- Parse patient email from a share link ----------------
   // Accepts: meditrack://connect?patient=EMAIL
   //          https://meditrack.app/connect?patient=EMAIL
   //          or just a raw email address
@@ -3453,7 +3462,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Text('Scan the patient\'s QR code, or paste their link / email.', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
               const SizedBox(height: 16),
 
-              // ── Scan QR button ──────────────────────────
+              // -- Scan QR button --------------------------
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
@@ -3483,7 +3492,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 12),
 
-              // ── Divider ─────────────────────────────────
+              // -- Divider ---------------------------------
               Row(children: [
                 Expanded(child: Divider(color: tp.textSecondary.withValues(alpha: 0.2))),
                 Padding(
@@ -3671,7 +3680,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── GUARDIAN / FAMILY TRACKING PAGE ─────────────────────
+  // -- GUARDIAN / FAMILY TRACKING PAGE ---------------------
 
   Widget _buildGuardianPage() {
     final tp = themeProvider;
@@ -3792,7 +3801,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Header ────────────────────────────────────────
+          // -- Header ----------------------------------------
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
             child: Row(
@@ -4019,7 +4028,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (me == null) return;
 
     final shareLink = 'meditrack://connect?patient=${Uri.encodeComponent(me.email)}';
-    final shareText = 'Connect with me on MediTrack to monitor my medications.\n\nPaste this link in the MediTrack app (Guardian tab → Connect via Link):\n$shareLink\n\nOr enter my email manually: ${me.email}';
+    final shareText = 'Connect with me on MediTrack to monitor my medications.\n\nPaste this link in the MediTrack app (Guardian tab ? Connect via Link):\n$shareLink\n\nOr enter my email manually: ${me.email}';
 
     showModalBottomSheet(
       context: context,
@@ -4046,7 +4055,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Text('Share your link, email, or QR code so guardians can connect.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
             const SizedBox(height: 20),
 
-            // ── Share Link button ─────────────────────────
+            // -- Share Link button -------------------------
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -4064,7 +4073,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 12),
 
-            // ── Link row (copy) ───────────────────────────
+            // -- Link row (copy) ---------------------------
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
@@ -4098,7 +4107,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 12),
 
-            // ── Email row ─────────────────────────────────
+            // -- Email row ---------------------------------
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
@@ -4125,7 +4134,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 16),
 
-            // ── QR Code ───────────────────────────────────
+            // -- QR Code -----------------------------------
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16),
@@ -4184,7 +4193,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   final me = UserDatabase.currentUser;
                   if (me == null) return;
                   try {
-                    await supabase.from('sos_alerts').insert({'patient_email': me.email.toLowerCase(), 'patient_name': me.fullName, 'message': '🚨 EMERGENCY: ${me.fullName} needs immediate help!', 'sent_at': DateTime.now().toIso8601String()});
+                    await supabase.from('sos_alerts').insert({'patient_email': me.email.toLowerCase(), 'patient_name': me.fullName, 'message': '?? EMERGENCY: ${me.fullName} needs immediate help!', 'sent_at': DateTime.now().toIso8601String()});
                     if (context.mounted) _showCenterDialog(context, icon: Icons.check_circle_rounded, iconColor: Colors.redAccent, title: 'SOS Sent!', message: 'All your guardians have been alerted.', onDismiss: () {});
                   } catch (e) {
                     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent));
@@ -4200,7 +4209,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── SETTINGS PAGE ────────────────────────────────────────
+  // -- SETTINGS PAGE ----------------------------------------
 
   Widget _buildSettingsPage() {
     final tp = themeProvider;
@@ -4326,7 +4335,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── BASE BOTTOM SHEET ─────────────────────────────────────
+  // -- BASE BOTTOM SHEET -------------------------------------
 
   void _showSheet(BuildContext context, Widget Function(StateSetter) builder) {
     final tp = themeProvider;
@@ -4363,7 +4372,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     ),
   );
 
-  // ── GENERIC PICKER SHEET ──────────────────────────────────
+  // -- GENERIC PICKER SHEET ----------------------------------
 
   void _showSnoozeDurationSheet(BuildContext context) {
     final tp = themeProvider;
@@ -4408,7 +4417,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 24),
 
-              // ── Snooze duration (min) ──────────────────────
+              // -- Snooze duration (min) ----------------------
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
@@ -4463,7 +4472,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 24),
 
-              // ── Number of snoozes ─────────────────────────
+              // -- Number of snoozes -------------------------
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
@@ -4526,7 +4535,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 28),
 
-              // ── Buttons ────────────────────────────────────
+              // -- Buttons ------------------------------------
               Row(
                 children: [
                   Expanded(
@@ -4677,7 +4686,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  // ── ALARM SOUND SHEET ─────────────────────────────────────
+  // -- ALARM SOUND SHEET -------------------------------------
 
   void _showAlarmSoundSheet(BuildContext context) {
     final tp = themeProvider;
@@ -4832,7 +4841,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── APP LOCK SHEET ────────────────────────────────────────
+  // -- APP LOCK SHEET ----------------------------------------
 
   void _showAppLockSheet(BuildContext context) {
     final tp = themeProvider;
@@ -5025,7 +5034,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  // ── PIN SETUP ─────────────────────────────────────────────
+  // -- PIN SETUP ---------------------------------------------
 
   void _showPinSetup(
     BuildContext context,
@@ -5142,7 +5151,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
               ),
-              hintText: '•' * pinLength,
+              hintText: '�' * pinLength,
               hintStyle: TextStyle(color: tp.textSecondary, letterSpacing: 8),
             ),
             style: TextStyle(
@@ -5182,7 +5191,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  // ── FINGERPRINT SETUP ─────────────────────────────────────
+  // -- FINGERPRINT SETUP -------------------------------------
 
   void _showFingerprintSetup(BuildContext context, StateSetter parentSetSheet) {
     final tp = themeProvider;
@@ -5274,7 +5283,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── FONT SIZE BOTTOM SHEET ───────────────────────────────
+  // -- FONT SIZE BOTTOM SHEET -------------------------------
 
   void _showFontSizeSheet(BuildContext context) {
     final tp = themeProvider;
@@ -5395,11 +5404,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 }
 
 //////////////////////////////////////////////////////////////
-// 👤 PROFILE SCREEN
+// ?? PROFILE SCREEN
 //////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////
-// ✏️ EDIT BASIC INFO SHEET
+// ?? EDIT BASIC INFO SHEET
 //////////////////////////////////////////////////////////////
 
 class _EditBasicInfoSheet extends StatefulWidget {
@@ -5423,7 +5432,7 @@ class _EditBasicInfoSheetState extends State<_EditBasicInfoSheet> {
     super.initState();
     _firstNameCtrl = TextEditingController(text: widget.user.firstName);
     _lastNameCtrl  = TextEditingController(text: widget.user.lastName);
-    // Parse existing phone(s) — stored as comma-separated "+63 9171234567,+1 5551234"
+    // Parse existing phone(s) � stored as comma-separated "+63 9171234567,+1 5551234"
     _phones = _parsePhones(widget.user.phone);
     if (_phones.isEmpty) _phones = [{'code': '+63', 'number': ''}];
     _themeListener = () { if (mounted) setState(() {}); };
@@ -5503,7 +5512,7 @@ class _EditBasicInfoSheetState extends State<_EditBasicInfoSheet> {
               child: Column(children: [
                 _ProfileField(tp: tp, label: 'First Name', ctrl: _firstNameCtrl, hint: 'First name', icon: Icons.person_outline_rounded, keyboard: TextInputType.name),
                 _ProfileField(tp: tp, label: 'Last Name',  ctrl: _lastNameCtrl,  hint: 'Last name',  icon: Icons.person_outline_rounded, keyboard: TextInputType.name),
-                // ── Phone numbers ──────────────────────────
+                // -- Phone numbers --------------------------
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Row(children: [
@@ -5560,7 +5569,7 @@ class _EditBasicInfoSheetState extends State<_EditBasicInfoSheet> {
   }
 }
 
-// ── Single phone entry row with country picker + delete ───────────────────────
+// -- Single phone entry row with country picker + delete -----------------------
 class _PhoneEntry extends StatefulWidget {
   final String code;
   final String number;
@@ -5689,7 +5698,7 @@ class _PhoneEntryState extends State<_PhoneEntry> {
 
 
 //////////////////////////////////////////////////////////////
-// ✏️ HEALTH INFO SHEET
+// ?? HEALTH INFO SHEET
 //////////////////////////////////////////////////////////////
 
 class _HealthInfoSheet extends StatefulWidget {
@@ -5866,7 +5875,7 @@ class _HealthInfoSheetState extends State<_HealthInfoSheet> {
 }
 
 //////////////////////////////////////////////////////////////
-// ✏️ EMERGENCY CONTACT SHEET
+// ?? EMERGENCY CONTACT SHEET
 //////////////////////////////////////////////////////////////
 
 class _EmergencyContactSheet extends StatefulWidget {
@@ -6000,7 +6009,7 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                 child: Column(
                   children: [
-                    // ── Guardian autofill picker ──────────
+                    // -- Guardian autofill picker ----------
                     if (_guardians.isNotEmpty) ...[
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),
@@ -6254,7 +6263,7 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
 }
 
 //////////////////////////////////////////////////////////////
-// 🔧 SHARED PROFILE FIELD WIDGETS
+// ?? SHARED PROFILE FIELD WIDGETS
 //////////////////////////////////////////////////////////////
 
 class _SheetHeader extends StatelessWidget {
@@ -6439,9 +6448,9 @@ class _ProfileField extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────
+// -------------------------------------------------------------
 // SETTINGS SUB-SCREENS
-// ─────────────────────────────────────────────────────────────
+// -------------------------------------------------------------
 
 class _SettingsSubScreen extends StatelessWidget {
   final String title;
@@ -6560,7 +6569,7 @@ Widget _sSubToggle(bool val, void Function(bool) onChange) => Transform.scale(
   ),
 );
 
-// ── 1. NOTIFICATION SETTINGS ─────────────────────────────────
+// -- 1. NOTIFICATION SETTINGS ---------------------------------
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
   @override
@@ -6820,7 +6829,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
   }
 }
 
-// ── 2. REMINDER SETTINGS ─────────────────────────────────────
+// -- 2. REMINDER SETTINGS -------------------------------------
 class ReminderSettingsScreen extends StatefulWidget {
   const ReminderSettingsScreen({super.key});
   @override
@@ -6895,7 +6904,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text('Max snoozes', style: TextStyle(fontSize: tp.fs(14), color: tp.textPrimary, fontWeight: FontWeight.w500)),
-                    Text('${tp.snoozeCount}×', style: TextStyle(fontSize: tp.fs(16), color: Colors.orange, fontWeight: FontWeight.bold)),
+                    Text('${tp.snoozeCount}�', style: TextStyle(fontSize: tp.fs(16), color: Colors.orange, fontWeight: FontWeight.bold)),
                   ],
                 ),
                 Slider(
@@ -6914,7 +6923,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen> {
   }
 }
 
-// ── 3. PERSONALIZATION ───────────────────────────────────────
+// -- 3. PERSONALIZATION ---------------------------------------
 class PersonalizationScreen extends StatefulWidget {
   const PersonalizationScreen({super.key});
   @override
@@ -6972,7 +6981,7 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
   }
 }
 
-// ── 4. PRIVACY & SECURITY ────────────────────────────────────
+// -- 4. PRIVACY & SECURITY ------------------------------------
 class PrivacySecurityScreen extends StatefulWidget {
   const PrivacySecurityScreen({super.key});
   @override
@@ -6981,6 +6990,8 @@ class PrivacySecurityScreen extends StatefulWidget {
 
 class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
   late final VoidCallback _listener;
+  bool _resetting = false;
+
   @override
   void initState() {
     super.initState();
@@ -6990,9 +7001,35 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
   @override
   void dispose() { themeProvider.removeListener(_listener); super.dispose(); }
 
+  String get _role => UserDatabase.currentUser?.role ?? 'Patient';
+
+  List<String> get _resetItems {
+    switch (_role) {
+      case 'Patient':
+        return [
+          '� All medicines and schedules',
+          '� All medicine logs and history',
+          '� Guardian connections',
+          '� SOS alerts',
+          '� Profile photo',
+          '� Health information',
+          '� Emergency contact',
+        ];
+      case 'Guardian':
+      case 'Family':
+        return [
+          '� All patient connections',
+          '� Profile photo',
+          '� Personal profile information',
+        ];
+      default: return [];
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
+    final role = _role;
     return _SettingsSubScreen(
       title: 'Privacy and Security',
       children: [
@@ -7042,12 +7079,610 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
             showDivider: false,
           ),
         ]),
+
+        const SizedBox(height: 20),
+
+        // -- Danger Zone ----------------------------------
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.red.withValues(alpha: tp.isDark ? 0.10 : 0.05),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.red.withValues(alpha: 0.4), width: 1.5),
+          ),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Container(
+                  width: 36, height: 36,
+                  decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
+                  child: const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 20),
+                ),
+                const SizedBox(width: 10),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Danger Zone', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold, color: Colors.red)),
+                  Text('Irreversible actions', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                ]),
+              ]),
+              const SizedBox(height: 12),
+              Divider(height: 1, color: Colors.red.withValues(alpha: 0.25)),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                ),
+                child: Text('$role Account Reset', style: TextStyle(fontSize: tp.fs(11), color: Colors.red, fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Permanently clears all your $role data from the app and database. Your login credentials will remain active.',
+                style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tp.isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: tp.isDark ? Colors.white.withValues(alpha: 0.10) : Colors.black.withValues(alpha: 0.08)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Will be deleted:', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                    const SizedBox(height: 6),
+                    ..._resetItems.map((item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(item, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, height: 1.4)),
+                    )),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _resetting ? null : () => _showResetConfirmation(context),
+                  icon: _resetting
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.delete_sweep_rounded, size: 20),
+                  label: Text(
+                    _resetting ? 'Resetting...' : 'Reset $role Data',
+                    style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: Colors.red.withValues(alpha: 0.4),
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showResetConfirmation(BuildContext context) {
+    final tp = themeProvider;
+    final role = _role;
+    final confirmCtrl = TextEditingController();
+    bool confirmed = false;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDialog) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 72, height: 72,
+                  decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.10), shape: BoxShape.circle),
+                  child: const Icon(Icons.delete_forever_rounded, color: Colors.red, size: 36),
+                ),
+                const SizedBox(height: 16),
+                Text('Reset $role Data?', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(children: [
+                    const Icon(Icons.error_outline_rounded, color: Colors.red, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(
+                      'This action CANNOT be undone. All your $role data will be permanently deleted.',
+                      style: TextStyle(fontSize: tp.fs(12), color: Colors.red, height: 1.4),
+                    )),
+                  ]),
+                ),
+                const SizedBox(height: 16),
+                Text('Type  RESET  to confirm:', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmCtrl,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: Colors.red, letterSpacing: 4),
+                  decoration: InputDecoration(
+                    hintText: 'RESET',
+                    hintStyle: TextStyle(color: tp.textSecondary.withValues(alpha: 0.4), letterSpacing: 4),
+                    filled: true,
+                    fillColor: Colors.red.withValues(alpha: 0.06),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.red.withValues(alpha: 0.3))),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.red.withValues(alpha: 0.3))),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Colors.red, width: 1.5)),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                  ),
+                  onChanged: (v) => setDialog(() => confirmed = v.trim().toUpperCase() == 'RESET'),
+                ),
+                const SizedBox(height: 20),
+                Row(children: [
+                  Expanded(child: OutlinedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: tp.textSecondary,
+                      side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w600)),
+                  )),
+                  const SizedBox(width: 12),
+                  Expanded(child: ElevatedButton(
+                    onPressed: confirmed ? () { Navigator.pop(ctx); _executeReset(context); } : null,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: Colors.red.withValues(alpha: 0.3),
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text('Reset Now', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold)),
+                  )),
+                ]),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _executeReset(BuildContext context) async {
+    final user = UserDatabase.currentUser;
+    if (user == null) return;
+    if (mounted) setState(() => _resetting = true);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: themeProvider.isDark ? const Color(0xFF0A1628) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const CircularProgressIndicator(color: Colors.red),
+            const SizedBox(height: 16),
+            Text('Resetting ${user.role} data...', style: TextStyle(fontSize: themeProvider.fs(14), color: themeProvider.textPrimary, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text('Please wait, do not close the app.', style: TextStyle(fontSize: themeProvider.fs(11), color: themeProvider.textSecondary)),
+          ]),
+        ),
+      ),
+    );
+    try {
+      final email = user.email.toLowerCase();
+      final role  = user.role;
+      if (role == 'Patient') {
+        await supabase.from('medicine_logs').delete().eq('user_email', email);
+        await supabase.from('medicines').delete().eq('user_email', email);
+        await supabase.from('guardian_connections').delete().eq('patient_email', email);
+        await supabase.from('sos_alerts').delete().eq('patient_email', email);
+        MedicineStore.medicines.clear();
+      } else {
+        await supabase.from('guardian_connections').delete().eq('guardian_email', email);
+      }
+      try {
+        final uid = supabase.auth.currentUser?.id;
+        final folder = (uid != null && uid.isNotEmpty) ? uid : email.replaceAll(RegExp(r'[^a-z0-9]'), '_');
+        await supabase.storage.from('avatars').remove(['$folder/avatar.jpg']);
+      } catch (_) {}
+      await supabase.from('users').update({
+        'photo_url': null, 'weight': null, 'height': null,
+        'blood_type': null, 'allergies': null, 'medical_conditions': null,
+        'emergency_name': null, 'emergency_relationship': null, 'emergency_phone': null,
+      }).eq('email', email).eq('role', role);
+      user.photoUrl = ''; user.weight = ''; user.height = '';
+      user.bloodType = ''; user.allergies = '';
+      user.emergencyName = ''; user.emergencyRelationship = ''; user.emergencyPhone = '';
+      if (context.mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Row(children: [
+            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+            const SizedBox(width: 10),
+            Text('$role data has been reset successfully'),
+          ]),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ));
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const DashboardScreen()),
+          (route) => false,
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Reset failed: $e'),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 4),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _resetting = false);
+    }
+  }
+}
+// -- 5. HELP & SUPPORT ----------------------------------------
+// ── 5. SYSTEM SETTINGS ───────────────────────────────────────
+class SystemSettingsScreen extends StatefulWidget {
+  const SystemSettingsScreen({super.key});
+  @override
+  State<SystemSettingsScreen> createState() => _SystemSettingsScreenState();
+}
+
+class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
+  late final VoidCallback _listener;
+
+  @override
+  void initState() {
+    super.initState();
+    _listener = () { if (mounted) setState(() {}); };
+    themeProvider.addListener(_listener);
+  }
+
+  @override
+  void dispose() {
+    themeProvider.removeListener(_listener);
+    super.dispose();
+  }
+
+  void _showResetScreen() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const ResetScreen()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return _SettingsSubScreen(
+      title: 'System',
+      children: [
+        _sSubCard(tp, [
+          _sSubRow(tp,
+            icon: Icons.restart_alt_rounded,
+            label: 'Reset',
+            subtitle: 'Erase all data and reset app',
+            iconBg: Colors.redAccent.withValues(alpha: 0.10),
+            iconColor: Colors.redAccent,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: _showResetScreen,
+            showDivider: false,
+          ),
+        ]),
       ],
     );
   }
 }
 
-// ── 5. HELP & SUPPORT ────────────────────────────────────────
+// ── RESET SCREEN ─────────────────────────────────────────────
+class ResetScreen extends StatefulWidget {
+  const ResetScreen({super.key});
+  @override
+  State<ResetScreen> createState() => _ResetScreenState();
+}
+
+class _ResetScreenState extends State<ResetScreen> {
+  late final VoidCallback _listener;
+
+  @override
+  void initState() {
+    super.initState();
+    _listener = () { if (mounted) setState(() {}); };
+    themeProvider.addListener(_listener);
+  }
+
+  @override
+  void dispose() {
+    themeProvider.removeListener(_listener);
+    super.dispose();
+  }
+
+  void _showEraseAllDataScreen() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const EraseAllDataScreen()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return _SettingsSubScreen(
+      title: 'Reset',
+      children: [
+        _sSubCard(tp, [
+          _sSubRow(tp,
+            icon: Icons.delete_forever_rounded,
+            label: 'Erase All Data',
+            subtitle: 'Permanently delete all app data',
+            iconBg: Colors.redAccent.withValues(alpha: 0.10),
+            iconColor: Colors.redAccent,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: _showEraseAllDataScreen,
+            showDivider: false,
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
+// ── ERASE ALL DATA SCREEN ────────────────────────────────────
+class EraseAllDataScreen extends StatefulWidget {
+  const EraseAllDataScreen({super.key});
+  @override
+  State<EraseAllDataScreen> createState() => _EraseAllDataScreenState();
+}
+
+class _EraseAllDataScreenState extends State<EraseAllDataScreen> {
+  late final VoidCallback _listener;
+  bool _isErasing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _listener = () { if (mounted) setState(() {}); };
+    themeProvider.addListener(_listener);
+  }
+
+  @override
+  void dispose() {
+    themeProvider.removeListener(_listener);
+    super.dispose();
+  }
+
+  void _showConfirmationDialog() {
+    final tp = themeProvider;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: Colors.redAccent.withValues(alpha: 0.10),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.warning_rounded, color: Colors.redAccent, size: 32),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Erase All Data?',
+                style: TextStyle(
+                  fontSize: tp.fs(20),
+                  fontWeight: FontWeight.bold,
+                  color: tp.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'This will permanently delete:\n\n• All medicines\n• All logs\n• All settings\n• Your account\n\nThis action cannot be undone.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: tp.fs(13),
+                  color: tp.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: tp.textSecondary,
+                        side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14))),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _isErasing ? null : () {
+                        Navigator.pop(context);
+                        _eraseAllData();
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.redAccent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        elevation: 0,
+                      ),
+                      child: Text('Erase', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _eraseAllData() async {
+    setState(() => _isErasing = true);
+    
+    final user = UserDatabase.currentUser;
+    if (user == null) {
+      if (mounted) {
+        setState(() => _isErasing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No user logged in'), backgroundColor: Colors.redAccent),
+        );
+      }
+      return;
+    }
+
+    final email = user.email.toLowerCase();
+    final role = user.role;
+
+    try {
+      // Delete all data from Supabase
+      await supabase.from('medicine_logs').delete().eq('user_email', email);
+      await supabase.from('medicines').delete().eq('user_email', email);
+      
+      // If guardian, delete connections
+      if (role == 'Guardian' || role == 'Family') {
+        await supabase.from('guardian_connections').delete().eq('guardian_email', email);
+      }
+      
+      // If patient, delete connections
+      if (role == 'Patient') {
+        await supabase.from('guardian_connections').delete().eq('patient_email', email);
+      }
+      
+      // Delete user account
+      await supabase.from('users').delete().eq('email', email).eq('role', role);
+      
+      // Clear local data
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+      
+      UserDatabase.currentUser = null;
+      MedicineStore.medicines.clear();
+      
+      // Navigate to auth screen
+      if (mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const AuthScreen()),
+          (r) => false,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isErasing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to erase data: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return _SettingsSubScreen(
+      title: 'Erase All Data',
+      children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.redAccent.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3)),
+          ),
+          child: Column(
+            children: [
+              const Icon(Icons.warning_rounded, color: Colors.redAccent, size: 48),
+              const SizedBox(height: 16),
+              Text(
+                'Warning',
+                style: TextStyle(
+                  fontSize: tp.fs(18),
+                  fontWeight: FontWeight.bold,
+                  color: Colors.redAccent,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'This action will permanently delete all your data including medicines, logs, settings, and your account. This cannot be undone.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: tp.fs(13),
+                  color: tp.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _isErasing ? null : _showConfirmationDialog,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              elevation: 0,
+            ),
+            child: _isErasing
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : Text(
+                    'Erase All Data',
+                    style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── 6. HELP & SUPPORT ────────────────────────────────────────
+
 class HelpSupportScreen extends StatelessWidget {
   const HelpSupportScreen({super.key});
   @override
@@ -7060,14 +7695,13 @@ class HelpSupportScreen extends StatelessWidget {
           _sSubRow(tp, icon: Icons.help_outline_rounded, label: 'Help Center', subtitle: 'Guides and documentation', iconBg: Colors.blue.withValues(alpha: 0.10), iconColor: Colors.blue, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => _showCenterDialog(context, icon: Icons.help_outline_rounded, iconColor: Colors.blue, title: 'Help Center', message: 'For help using MediTrack, visit our documentation or contact support. Common topics: adding medicines, setting reminders, managing your profile.', onDismiss: () {})),
           _sSubRow(tp, icon: Icons.support_agent_rounded, label: 'Contact Support', subtitle: 'Get help from our team', iconBg: Colors.green.withValues(alpha: 0.10), iconColor: Colors.green, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => _showCenterDialog(context, icon: Icons.support_agent_rounded, iconColor: Colors.green, title: 'Contact Support', message: 'Need help? Email us at support@meditrack.app and we\'ll get back to you within 24 hours.', onDismiss: () {})),
           _sSubRow(tp, icon: Icons.flag_outlined, label: 'Report a Problem', subtitle: 'Report bugs or issues', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => _showCenterDialog(context, icon: Icons.flag_outlined, iconColor: Colors.orange, title: 'Report a Problem', message: 'Found a bug or issue? Please email bugs@meditrack.app with a description of the problem and your device model.', onDismiss: () {})),
-          _sSubRow(tp, icon: Icons.quiz_outlined, label: 'FAQ', subtitle: 'Frequently asked questions', iconBg: Colors.purple.withValues(alpha: 0.10), iconColor: Colors.purple, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => _showCenterDialog(context, icon: Icons.quiz_outlined, iconColor: Colors.purple, title: 'FAQ', message: 'Q: Can I add multiple medicines?\nA: Yes, tap the + button on the Meds tab.\n\nQ: Will reminders work offline?\nA: Reminders are local — they work without internet.\n\nQ: How do I change my password?\nA: Go to Settings → Change Password.', onDismiss: () {}), showDivider: false),
+          _sSubRow(tp, icon: Icons.quiz_outlined, label: 'FAQ', subtitle: 'Frequently asked questions', iconBg: Colors.purple.withValues(alpha: 0.10), iconColor: Colors.purple, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => _showCenterDialog(context, icon: Icons.quiz_outlined, iconColor: Colors.purple, title: 'FAQ', message: 'Q: Can I add multiple medicines?\nA: Yes, tap the + button on the Meds tab.\n\nQ: Will reminders work offline?\nA: Reminders are local � they work without internet.\n\nQ: How do I change my password?\nA: Go to Settings ? Change Password.', onDismiss: () {}), showDivider: false),
         ]),
       ],
     );
   }
 }
-
-// ── 6. ABOUT APP ─────────────────────────────────────────────
+// -- 5. SYSTEM SETTINGS ---------------------------------------
 class AboutAppScreen extends StatelessWidget {
   const AboutAppScreen({super.key});
   @override
@@ -7091,7 +7725,7 @@ class AboutAppScreen extends StatelessWidget {
               icon: Icons.person_rounded, 
               iconColor: Colors.indigo, 
               title: 'Developer', 
-              message: 'Sabrina Pascual\nBS Computer Engineering\n3rd Year Student\n\n© 2026 MediTrack\n\nBuilt with Flutter & Supabase\n\nDeveloped as a comprehensive health management application to help users track medications, manage adherence, and maintain better health outcomes.', 
+              message: 'Sabrina Pascual\nBS Computer Engineering\n3rd Year Student\n\n� 2026 MediTrack\n\nBuilt with Flutter & Supabase\n\nDeveloped as a comprehensive health management application to help users track medications, manage adherence, and maintain better health outcomes.', 
               onDismiss: () {}
             )
           ),
@@ -7102,7 +7736,7 @@ class AboutAppScreen extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────
+// -------------------------------------------------------------
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -7301,12 +7935,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!mounted) return;
     setState(() => _profileImageBytes = bytes);
 
-    // Upload to Supabase Storage — path: avatars/{uid}/avatar.jpg
+    // Upload to Supabase Storage � path: avatars/{uid}/avatar.jpg
     // RLS policy: authenticated users can upload to their own uid folder
     final user = UserDatabase.currentUser;
     if (user == null) return;
     try {
-      // Use Supabase auth UID as folder — satisfies RLS: (storage.foldername(name))[1] = auth.uid()
+      // Use Supabase auth UID as folder � satisfies RLS: (storage.foldername(name))[1] = auth.uid()
       final uid = supabase.auth.currentUser?.id;
       final String folder;
       if (uid != null && uid.isNotEmpty) {
@@ -7353,7 +7987,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // Format comma-separated phones for display
   static String _formatPhones(String raw) {
-    if (raw.trim().isEmpty) return '—';
+    if (raw.trim().isEmpty) return '�';
     return raw.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty).join('\n');
   }
 
@@ -7636,7 +8270,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      value.isNotEmpty ? value : '—',
+                      value.isNotEmpty ? value : '�',
                       style: TextStyle(
                         fontSize: tp.fs(15),
                         color: tp.textPrimary,
@@ -7702,7 +8336,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
               child: Column(
                 children: [
-                  // ── Avatar with camera button ───────────
+                  // -- Avatar with camera button -----------
                   GestureDetector(
                     onTap: _pickImage,
                     child: Stack(
@@ -7783,7 +8417,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 14),
 
-                  // ── Full name ───────────────────────────
+                  // -- Full name ---------------------------
                   Text(
                     fullName.isNotEmpty ? fullName : 'User',
                     style: TextStyle(
@@ -7794,7 +8428,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 4),
 
-                  // ── Email below name ────────────────────
+                  // -- Email below name --------------------
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -7816,7 +8450,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 8),
 
-                  // ── Role badge ──────────────────────────
+                  // -- Role badge --------------------------
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -7838,7 +8472,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 28),
 
-                  // ── Profile info card ───────────────────
+                  // -- Profile info card -------------------
                   ClipRRect(
                     borderRadius: BorderRadius.circular(22),
                     child: BackdropFilter(
@@ -7860,7 +8494,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               tp,
                               Icons.person_rounded,
                               'FULL NAME',
-                              fullName.isNotEmpty ? fullName : '—',
+                              fullName.isNotEmpty ? fullName : '�',
                             ),
                             _infoRow(
                               tp,
@@ -7899,7 +8533,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: 28),
                   ],
 
-                  // ── Edit Profile button ─────────────────
+                  // -- Edit Profile button -----------------
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -7937,7 +8571,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 //////////////////////////////////////////////////////////////
-// 🔄 SWITCH ACCOUNT SCREEN
+// ?? SWITCH ACCOUNT SCREEN
 //////////////////////////////////////////////////////////////
 
 class SwitchAccountScreen extends StatefulWidget {
@@ -7975,7 +8609,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
     return null;
   }
 
-  // ── Show bottom sheet with two options ───────────────────
+  // -- Show bottom sheet with two options -------------------
   void _showAccountOptions(UserAccount acc) {
     final tp = themeProvider;
     showModalBottomSheet(
@@ -8027,7 +8661,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(acc.fullName, style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.w700, color: tp.textPrimary)),
-                      Text('${acc.email} · ${acc.role}', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+                      Text('${acc.email} � ${acc.role}', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
                     ],
                   ),
                 ),
@@ -8036,7 +8670,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
             const SizedBox(height: 20),
             Divider(height: 1, color: tp.textSecondary.withValues(alpha: 0.12)),
             const SizedBox(height: 8),
-            // Option 1 — Remove from device
+            // Option 1 � Remove from device
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Container(
@@ -8056,7 +8690,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
               },
             ),
             const SizedBox(height: 4),
-            // Option 2 — Delete permanently
+            // Option 2 � Delete permanently
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Container(
@@ -8081,7 +8715,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
     );
   }
 
-  // ── REMOVE: local only ───────────────────────────────────
+  // -- REMOVE: local only -----------------------------------
   void _confirmRemove(UserAccount acc) {
     final tp = themeProvider;
     showDialog(
@@ -8103,7 +8737,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
               Text('Remove from Device?', style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary)),
               const SizedBox(height: 10),
               Text(
-                'Remove ${acc.fullName} (${acc.role}) from this device?\n\nYour account and data stay safe — you can log back in anytime.',
+                'Remove ${acc.fullName} (${acc.role}) from this device?\n\nYour account and data stay safe � you can log back in anytime.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5),
               ),
@@ -8148,7 +8782,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
     );
   }
 
-  // ── DELETE: permanent, cascade ───────────────────────────
+  // -- DELETE: permanent, cascade ---------------------------
   void _confirmDelete(UserAccount acc) {
     final tp = themeProvider;
     showDialog(
@@ -8288,7 +8922,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
         setState(() {});
 
         if (isCurrent) {
-          // Deleted the active account — go to login
+          // Deleted the active account � go to login
           Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(builder: (_) => const AuthScreen()),
             (route) => false,
@@ -8319,7 +8953,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
     }
   }
 
-  // ── Add account choice sheet ─────────────────────────────
+  // -- Add account choice sheet -----------------------------
   void _showAddAccountChoice(BuildContext context) {
     final tp = themeProvider;
     showModalBottomSheet(
@@ -8360,7 +8994,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 24),
-            // Option 1 — Log in with existing
+            // Option 1 � Log in with existing
             _choiceTile(
               tp: tp,
               icon: Icons.login_rounded,
@@ -8379,7 +9013,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
               },
             ),
             const SizedBox(height: 10),
-            // Option 2 — Sign up
+            // Option 2 � Sign up
             _choiceTile(
               tp: tp,
               icon: Icons.person_add_rounded,
@@ -8852,14 +9486,14 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
 }
 
 //////////////////////////////////////////////////////////////
-// 💊 ALL MEDICINES SCREEN
+// ?? ALL MEDICINES SCREEN
 //////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////
-// 📅 HISTORY SCREEN
+// ?? HISTORY SCREEN
 //////////////////////////////////////////////////////////////
 
-// ── Real history data from Supabase ──────────────────────
+// -- Real history data from Supabase ----------------------
 
 class MedLogEntry {
   final String medName;
@@ -9059,7 +9693,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     super.dispose();
   }
 
-  // ─────────────────────────────────────────────────────────
+  // ---------------------------------------------------------
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
@@ -9069,7 +9703,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Header ──────────────────────────────────
+            // -- Header ----------------------------------
             Padding(
               padding: const EdgeInsets.only(bottom: 16, left: 4, right: 4),
               child: Row(
@@ -9113,11 +9747,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ),
             ),
 
-            // ── Calendar ────────────────────────────────
+            // -- Calendar --------------------------------
             _buildCalendar(tp),
             const SizedBox(height: 12),
 
-            // ── Daily Summary accordion ──────────────────
+            // -- Daily Summary accordion ------------------
             _accordion(
               tp: tp,
               icon: Icons.bar_chart_rounded,
@@ -9130,7 +9764,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
             const SizedBox(height: 10),
 
-            // ── Medicine Timeline accordion ───────────────
+            // -- Medicine Timeline accordion ---------------
             _accordion(
               tp: tp,
               icon: Icons.timeline_rounded,
@@ -9143,7 +9777,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
             const SizedBox(height: 10),
 
-            // ── Adherence Report accordion ────────────────
+            // -- Adherence Report accordion ----------------
             _accordion(
               tp: tp,
               icon: Icons.insert_chart_outlined_rounded,
@@ -9160,7 +9794,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  // ── Subtitle for summary accordion ───────────────────────
+  // -- Subtitle for summary accordion -----------------------
   String _summarySubtitle() {
     final isFuture = _selected.isAfter(DateTime.now());
     if (isFuture) {
@@ -9170,10 +9804,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final taken = HistoryData.takenCount(_selected);
     final missed = HistoryData.missedCount(_selected);
     final pct = (HistoryData.adherence(_selected) * 100).round();
-    return '$taken taken · $missed missed · $pct%';
+    return '$taken taken � $missed missed � $pct%';
   }
 
-  // ── Calendar ─────────────────────────────────────────────
+  // -- Calendar ---------------------------------------------
   Widget _buildCalendar(ThemeProvider tp) {
     final now = DateTime.now();
     final daysInMonth = DateTime(_calYear, _calMonth + 1, 0).day;
@@ -9460,7 +10094,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     ],
   );
 
-  // ── Accordion wrapper ─────────────────────────────────────
+  // -- Accordion wrapper -------------------------------------
   Widget _accordion({
     required ThemeProvider tp,
     required IconData icon,
@@ -9560,13 +10194,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  // ── Daily Summary content ─────────────────────────────────
+  // -- Daily Summary content ---------------------------------
   Widget _buildDailySummary(ThemeProvider tp) {
     final isFuture = _selected.isAfter(DateTime.now());
     final dateStr =
         '${_monthNames[_selected.month]} ${_selected.day}, ${_selected.year}';
 
-    // ── Future day: show scheduled medicines ──────────────
+    // -- Future day: show scheduled medicines --------------
     if (isFuture) {
       final scheduled =
           MedicineStore.medicines.where((m) => m.isActive).toList()
@@ -9642,7 +10276,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       );
     }
 
-    // ── Past / today: show adherence stats ────────────────
+    // -- Past / today: show adherence stats ----------------
     final logs = HistoryData.logsFor(_selected);
     final taken = logs.where((e) => e.taken).length;
     final missed = logs.where((e) => !e.taken).length;
@@ -9801,8 +10435,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  // ── Medicine Timeline content ─────────────────────────────
-  // ── Timeline status enum ─────────────────────────────────
+  // -- Medicine Timeline content -----------------------------
+  // -- Timeline status enum ---------------------------------
   // 'taken' | 'missed' | 'pending' | 'scheduled'
   Widget _buildTimeline(ThemeProvider tp) {
     final now = DateTime.now();
@@ -9935,7 +10569,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ── Spine column ──────────────────────────
+                // -- Spine column --------------------------
                 SizedBox(
                   width: 44,
                   child: Column(
@@ -9981,7 +10615,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                // ── Card ──────────────────────────────────
+                // -- Card ----------------------------------
                 Expanded(
                   child: Container(
                     margin: EdgeInsets.only(bottom: isLast ? 0 : 12),
@@ -10120,7 +10754,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  // ── Adherence report inner content (used by accordion) ──
+  // -- Adherence report inner content (used by accordion) --
   Widget _buildChartSectionContent(ThemeProvider tp) {
     final now = DateTime.now();
     final weekDays = List.generate(7, (i) {
@@ -10149,7 +10783,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Tab switcher ──────────────────────────────
+        // -- Tab switcher ------------------------------
         Container(
           decoration: BoxDecoration(
             color: tp.isDark
@@ -10166,7 +10800,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ),
         const SizedBox(height: 14),
 
-        // ── Content ───────────────────────────────────
+        // -- Content -----------------------------------
         _reportTab == 0
             ? _reportCard(
                 tp,
@@ -10186,7 +10820,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  // ── Weekly / Monthly chart section (legacy — unused) ─────
+  // -- Weekly / Monthly chart section (legacy � unused) -----
   Widget _reportTabBtn(ThemeProvider tp, int idx, String label) {
     final sel = _reportTab == idx;
     return Expanded(
@@ -10231,13 +10865,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ? Colors.orange
         : Colors.redAccent;
     String remark = pct >= 90
-        ? 'Excellent adherence! Keep it up 🎉'
+        ? 'Excellent adherence! Keep it up ??'
         : pct >= 75
-        ? 'Great job staying on track 👍'
+        ? 'Great job staying on track ??'
         : pct >= 50
-        ? 'Doing okay — try not to miss doses'
+        ? 'Doing okay � try not to miss doses'
         : pct > 0
-        ? 'Needs improvement — set reminders'
+        ? 'Needs improvement � set reminders'
         : 'No data recorded yet';
 
     return Container(
@@ -10367,7 +11001,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 }
 
 //////////////////////////////////////////////////////////////
-// 📋 TODAY'S MEDICINES SCREEN
+// ?? TODAY'S MEDICINES SCREEN
 //////////////////////////////////////////////////////////////
 
 class TodaysMedicinesScreen extends StatefulWidget {
@@ -10396,7 +11030,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
     super.dispose();
   }
 
-  // Parse "H:MM AM/PM" → minutes since midnight for sorting
+  // Parse "H:MM AM/PM" ? minutes since midnight for sorting
   static int _timeToMinutes(String t) {
     try {
       final parts = t.trim().split(' ');
@@ -10544,7 +11178,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                     children: [
-                      // ── Pending ──────────────────────────
+                      // -- Pending --------------------------
                       if (active.isNotEmpty) ...[
                         _sectionHeader(
                           tp,
@@ -10562,7 +11196,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
                         ),
                       ],
 
-                      // ── Completed today ───────────────────
+                      // -- Completed today -------------------
                       if (completed.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         _sectionHeader(
@@ -10612,7 +11246,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            'All done for today! 🎉',
+                                            'All done for today! ??',
                                             style: TextStyle(
                                               fontSize: tp.fs(15),
                                               fontWeight: FontWeight.bold,
@@ -10758,7 +11392,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
                           ),
                           const SizedBox(width: 3),
                           Text(
-                            '${med.time} · ${med.dosage}',
+                            '${med.time} � ${med.dosage}',
                             style: TextStyle(
                               fontSize: tp.fs(11),
                               color: tp.textSecondary,
@@ -10862,7 +11496,7 @@ class AllMedicinesScreen extends StatelessWidget {
 }
 
 //////////////////////////////////////////////////////////////
-// 💊 MEDS SCREEN
+// ?? MEDS SCREEN
 //////////////////////////////////////////////////////////////
 
 class MedsScreen extends StatefulWidget {
@@ -11290,7 +11924,7 @@ class _MedsScreenState extends State<MedsScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Header ──────────────────────────────────────
+          // -- Header --------------------------------------
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
             child: Row(
@@ -11309,7 +11943,7 @@ class _MedsScreenState extends State<MedsScreen>
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${MedicineStore.medicines.where((m) => m.isActive).length} active · ${MedicineStore.medicines.length} total',
+                        '${MedicineStore.medicines.where((m) => m.isActive).length} active � ${MedicineStore.medicines.length} total',
                         style: TextStyle(
                           fontSize: tp.fs(13),
                           color: tp.textSecondary,
@@ -11351,7 +11985,7 @@ class _MedsScreenState extends State<MedsScreen>
             ),
           ),
 
-          // ── Search bar ──────────────────────────────────
+          // -- Search bar ----------------------------------
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: ClipRRect(
@@ -11385,7 +12019,7 @@ class _MedsScreenState extends State<MedsScreen>
                             color: tp.textPrimary,
                           ),
                           decoration: InputDecoration(
-                            hintText: 'Search medicines…',
+                            hintText: 'Search medicines�',
                             hintStyle: TextStyle(
                               color: tp.textSecondary,
                               fontSize: tp.fs(14),
@@ -11414,7 +12048,7 @@ class _MedsScreenState extends State<MedsScreen>
             ),
           ),
 
-          // ── Tabs ────────────────────────────────────────
+          // -- Tabs ----------------------------------------
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: ClipRRect(
@@ -11447,7 +12081,7 @@ class _MedsScreenState extends State<MedsScreen>
 
           const SizedBox(height: 10),
 
-          // ── Low stock alert banner ───────────────────────
+          // -- Low stock alert banner -----------------------
           Builder(builder: (_) {
             final lowStock = MedicineStore.medicines
                 .where((m) => m.isActive && m.isLowStock)
@@ -11498,7 +12132,7 @@ class _MedsScreenState extends State<MedsScreen>
             );
           }),
 
-          // ── Medicine list ────────────────────────────────
+          // -- Medicine list --------------------------------
           Expanded(
             child: meds.isEmpty
                 ? Center(
@@ -11616,7 +12250,7 @@ class _MedsScreenState extends State<MedsScreen>
   }
 }
 
-// ── Individual medicine card with Edit/Delete ─────────────
+// -- Individual medicine card with Edit/Delete -------------
 
 class _MedCard extends StatelessWidget {
   final Medicine med;
@@ -11727,7 +12361,7 @@ class _MedCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '${med.dosage} · ${med.type}',
+                            '${med.dosage} � ${med.type}',
                             style: TextStyle(
                               fontSize: tp.fs(12),
                               color: tp.textSecondary,
@@ -11900,7 +12534,7 @@ class _MedCard extends StatelessWidget {
 }
 
 //////////////////////////////////////////////////////////////
-// 📝 MEDICINE FORM SCREEN (Add / Edit)
+// ?? MEDICINE FORM SCREEN (Add / Edit)
 //////////////////////////////////////////////////////////////
 
 class MedicineFormScreen extends StatefulWidget {
@@ -11929,8 +12563,8 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   Uint8List? _imageBytes;
 
   // Scroll-time state
-  int _timeHour = 8; // 1–12
-  int _timeMinute = 0; // 0–59
+  int _timeHour = 8; // 1�12
+  int _timeMinute = 0; // 0�59
   bool _timeIsAm = true;
 
   // Scroll-date state
@@ -11998,7 +12632,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     'Dec',
   ];
 
-  // ── Auto-detect type & category from name ────────────────
+  // -- Auto-detect type & category from name ----------------
   static const _nameMap = {
     // Antibiotics
     'amoxicillin': ['Capsule', 'Antibiotic'],
@@ -12347,7 +12981,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
         );
       }
     } else {
-      // Try photos permission (Android 13+), fall back to storage (Android ≤12)
+      // Try photos permission (Android 13+), fall back to storage (Android =12)
       var status = await Permission.photos.request();
       if (status.isGranted || status.isLimited) {
         granted = true;
@@ -12523,7 +13157,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                 height: 180,
                 child: Row(
                   children: [
-                    // Hour (1–12)
+                    // Hour (1�12)
                     Expanded(
                       child: _wheelColumn(
                         tp,
@@ -12541,7 +13175,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                         color: tp.textPrimary,
                       ),
                     ),
-                    // Minute (00–59)
+                    // Minute (00�59)
                     Expanded(
                       child: _wheelColumn(
                         tp,
@@ -13029,7 +13663,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // ── Appearance ─────────────────────
+                        // -- Appearance ---------------------
                         Text(
                           'Appearance',
                           style: TextStyle(
@@ -13298,7 +13932,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                         ),
                         const SizedBox(height: 20),
 
-                        // ── Basic info ─────────────────────
+                        // -- Basic info ---------------------
                         field(
                           'MEDICINE NAME',
                           _nameCtrl,
@@ -13324,7 +13958,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                               Icon(Icons.info_outline_rounded, size: 12, color: Colors.amber),
                               const SizedBox(width: 5),
                               Text(
-                                'Low stock alert triggers at ≤${Medicine.lowStockThreshold} pills.',
+                                'Low stock alert triggers at =${Medicine.lowStockThreshold} pills.',
                                 style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary, fontStyle: FontStyle.italic),
                               ),
                             ],
@@ -13338,12 +13972,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                               child: _pickerRow(
                                 tp,
                                 'MEDICINE TYPE (optional)',
-                                _type ?? '— Not set',
+                                _type ?? '� Not set',
                                 () => _showScrollPicker(
                                   title: 'Medicine Type',
-                                  options: ['— Not set', ..._types],
-                                  selected: _type ?? '— Not set',
-                                  onSelect: (v) => setState(() => _type = v == '— Not set' ? null : v),
+                                  options: ['� Not set', ..._types],
+                                  selected: _type ?? '� Not set',
+                                  onSelect: (v) => setState(() => _type = v == '� Not set' ? null : v),
                                 ),
                               ),
                             ),
@@ -13352,12 +13986,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                               child: _pickerRow(
                                 tp,
                                 'CATEGORY (optional)',
-                                _category ?? '— Not set',
+                                _category ?? '� Not set',
                                 () => _showScrollPicker(
                                   title: 'Category',
-                                  options: ['— Not set', ..._categories],
-                                  selected: _category ?? '— Not set',
-                                  onSelect: (v) => setState(() => _category = v == '— Not set' ? null : v),
+                                  options: ['� Not set', ..._categories],
+                                  selected: _category ?? '� Not set',
+                                  onSelect: (v) => setState(() => _category = v == '� Not set' ? null : v),
                                 ),
                               ),
                             ),
@@ -13385,7 +14019,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                           ),
                         ),
 
-                        // ── Schedule ───────────────────────
+                        // -- Schedule -----------------------
                         Text(
                           'SCHEDULE',
                           style: TextStyle(
@@ -13453,7 +14087,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                           ),
                         ],
 
-                        // ── Notes ──────────────────────────
+                        // -- Notes --------------------------
                         const SizedBox(height: 4),
                         Text(
                           'NOTES & INSTRUCTIONS',
@@ -13468,7 +14102,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                         field(
                           'NOTES',
                           _notesCtrl,
-                          hint: 'e.g. Take after meal, Avoid alcohol…',
+                          hint: 'e.g. Take after meal, Avoid alcohol�',
                           maxLines: 3,
                           textCapitalization: TextCapitalization.sentences,
                         ),
@@ -13507,7 +14141,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                   ),
                 ),
 
-                // ── Save button ────────────────────────────
+                // -- Save button ----------------------------
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                   child: SizedBox(
@@ -13529,7 +14163,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                             ),
                       label: Text(
                         _loading
-                            ? 'Saving…'
+                            ? 'Saving�'
                             : _isEdit ? 'Save Changes' : 'Add Medicine',
                         style: TextStyle(
                           fontSize: tp.fs(16),
@@ -13558,22 +14192,22 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
 }
 
 //////////////////////////////////////////////////////////////
-// 🎨 SHARED HELPERS
+// ?? SHARED HELPERS
 //////////////////////////////////////////////////////////////
 
 const List<Map<String, dynamic>> kCountries = [
-  {'flag': '🇵🇭', 'code': '+63', 'name': 'Philippines', 'digits': 10},
-  {'flag': '🇺🇸', 'code': '+1', 'name': 'United States', 'digits': 10},
-  {'flag': '🇬🇧', 'code': '+44', 'name': 'United Kingdom', 'digits': 10},
-  {'flag': '🇯🇵', 'code': '+81', 'name': 'Japan', 'digits': 10},
-  {'flag': '🇰🇷', 'code': '+82', 'name': 'South Korea', 'digits': 9},
-  {'flag': '🇸🇬', 'code': '+65', 'name': 'Singapore', 'digits': 8},
-  {'flag': '🇲🇾', 'code': '+60', 'name': 'Malaysia', 'digits': 9},
-  {'flag': '🇮🇩', 'code': '+62', 'name': 'Indonesia', 'digits': 10},
-  {'flag': '🇦🇺', 'code': '+61', 'name': 'Australia', 'digits': 9},
-  {'flag': '🇨🇦', 'code': '+1', 'name': 'Canada', 'digits': 10},
-  {'flag': '🇮🇳', 'code': '+91', 'name': 'India', 'digits': 10},
-  {'flag': '🇨🇳', 'code': '+86', 'name': 'China', 'digits': 11},
+  {'flag': '????', 'code': '+63', 'name': 'Philippines', 'digits': 10},
+  {'flag': '????', 'code': '+1', 'name': 'United States', 'digits': 10},
+  {'flag': '????', 'code': '+44', 'name': 'United Kingdom', 'digits': 10},
+  {'flag': '????', 'code': '+81', 'name': 'Japan', 'digits': 10},
+  {'flag': '????', 'code': '+82', 'name': 'South Korea', 'digits': 9},
+  {'flag': '????', 'code': '+65', 'name': 'Singapore', 'digits': 8},
+  {'flag': '????', 'code': '+60', 'name': 'Malaysia', 'digits': 9},
+  {'flag': '????', 'code': '+62', 'name': 'Indonesia', 'digits': 10},
+  {'flag': '????', 'code': '+61', 'name': 'Australia', 'digits': 9},
+  {'flag': '????', 'code': '+1', 'name': 'Canada', 'digits': 10},
+  {'flag': '????', 'code': '+91', 'name': 'India', 'digits': 10},
+  {'flag': '????', 'code': '+86', 'name': 'China', 'digits': 11},
 ];
 
 Widget _buildPasswordStrength(String password) {
@@ -13807,7 +14441,7 @@ class _PhoneFieldWidget extends StatelessWidget {
   }
 }
 
-// ── Full-screen zoomable image viewer ────────────────────────
+// -- Full-screen zoomable image viewer ------------------------
 void _openImageViewer(BuildContext context, {Uint8List? bytes, String? url}) {
   assert(bytes != null || url != null);
   Navigator.push(
@@ -14364,9 +14998,9 @@ class _OverlayDropdownState<T> extends State<_OverlayDropdown<T>>
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// QR SCANNER SCREEN — for guardians to scan patient QR codes
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
+// QR SCANNER SCREEN � for guardians to scan patient QR codes
+// -----------------------------------------------------------------------------
 class _QrScannerScreen extends StatefulWidget {
   const _QrScannerScreen();
   @override
@@ -14573,9 +15207,9 @@ class _ScannerCornerPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// ACCOUNT MENU SHEET — Facebook-style profile menu
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
+// ACCOUNT MENU SHEET � Facebook-style profile menu
+// -----------------------------------------------------------------------------
 class _AccountMenuSheet extends StatelessWidget {
   final ThemeProvider tp;
   final UserAccount user;
@@ -14631,7 +15265,7 @@ class _AccountMenuSheet extends StatelessWidget {
             ),
           ),
 
-          // ── User preview (tappable → full profile) ──────
+          // -- User preview (tappable ? full profile) ------
           GestureDetector(
             onTap: onProfileTap,
             child: Container(
@@ -14713,7 +15347,7 @@ class _AccountMenuSheet extends StatelessWidget {
 
           const SizedBox(height: 12),
 
-          // ── Menu items ───────────────────────────────────
+          // -- Menu items -----------------------------------
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(children: [
@@ -14803,7 +15437,7 @@ Widget _buildErrorBox(String msg) => Container(
 );
 
 //////////////////////////////////////////////////////////////
-// 🏥 MISSING SCREEN CLASSES
+// ?? MISSING SCREEN CLASSES
 //////////////////////////////////////////////////////////////
 
 class _PatientDetailScreen extends StatefulWidget {
@@ -15093,7 +15727,7 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              // ── App bar ──────────────────────────────────
+              // -- App bar ----------------------------------
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 12, 16, 0),
                 child: Row(
@@ -15118,7 +15752,7 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
                 ),
               ),
               const SizedBox(height: 4),
-              // ── Body ─────────────────────────────────────
+              // -- Body -------------------------------------
               Expanded(
                 child: _loading
                     ? const Center(child: CircularProgressIndicator())
@@ -15183,7 +15817,7 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Header row ───────────────────────────────
+            // -- Header row -------------------------------
             Row(
               children: [
                 // Avatar
@@ -15238,10 +15872,10 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
               ],
             ),
             const SizedBox(height: 14),
-            // ── Divider ──────────────────────────────────
+            // -- Divider ----------------------------------
             Divider(color: tp.glassBorder.withValues(alpha: 0.4), height: 1),
             const SizedBox(height: 12),
-            // ── Permission row ───────────────────────────
+            // -- Permission row ---------------------------
             Row(
               children: [
                 Container(
@@ -15266,7 +15900,7 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
                         style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary),
                       ),
                       Text(
-                        canEdit ? 'Can add, edit & delete medications' : 'View only — cannot modify medications',
+                        canEdit ? 'Can add, edit & delete medications' : 'View only � cannot modify medications',
                         style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary),
                       ),
                     ],
@@ -15302,7 +15936,7 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
               ],
             ),
             const SizedBox(height: 10),
-            // ── Request edit access button ────────────────
+            // -- Request edit access button ----------------
             if (!canEdit)
               SizedBox(
                 width: double.infinity,
