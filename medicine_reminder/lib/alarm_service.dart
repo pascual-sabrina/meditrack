@@ -1,0 +1,829 @@
+// ignore_for_file: use_build_context_synchronously
+part of 'main.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ALARM SERVICE
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Parses "H:MM AM/PM" or "HH:MM" into minutes since midnight.
+int _parseMins(String time) {
+  try {
+    final parts = time.trim().split(' ');
+    final hm = parts[0].split(':');
+    int h = int.tryParse(hm[0]) ?? 0;
+    final m = int.tryParse(hm.length > 1 ? hm[1] : '0') ?? 0;
+    if (parts.length > 1) {
+      final isPm = parts[1].toUpperCase() == 'PM';
+      if (isPm && h != 12) h += 12;
+      if (!isPm && h == 12) h = 0;
+    }
+    return h * 60 + m;
+  } catch (_) {
+    return 0;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ALARM SERVICE
+// ─────────────────────────────────────────────────────────────────────────────
+
+final FlutterLocalNotificationsPlugin _notifPlugin =
+    FlutterLocalNotificationsPlugin();
+
+bool _alarmServiceInitialized = false;
+
+// Debug log — visible in the test panel
+final List<String> alarmDebugLog = [];
+void _log(String msg) {
+  final t = DateFormat('HH:mm:ss').format(DateTime.now());
+  alarmDebugLog.insert(0, '[$t] $msg');
+  if (alarmDebugLog.length > 50) alarmDebugLog.removeLast();
+  debugPrint('[ALARM] $msg');
+}
+
+Future<void> initAlarmService() async {
+  if (_alarmServiceInitialized) return;
+  _alarmServiceInitialized = true;
+  tzdata.initializeTimeZones();
+  const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+  const initSettings = InitializationSettings(android: androidInit);
+  await _notifPlugin.initialize(
+    initSettings,
+    onDidReceiveNotificationResponse: _onNotifTap,
+    onDidReceiveBackgroundNotificationResponse: _onNotifTapBackground,
+  );
+  _log('Alarm service initialized');
+}
+
+@pragma('vm:entry-point')
+void _onNotifTapBackground(NotificationResponse resp) {}
+
+void _onNotifTap(NotificationResponse resp) {
+  _log('Notification tapped: ${resp.payload}');
+}
+
+// ── Schedule all active medicines ────────────────────────────────────────────
+Future<void> scheduleAllAlarms(List<Medicine> medicines, String role) async {
+  await _notifPlugin.cancelAll();
+  final now = tz.TZDateTime.now(tz.local);
+  int count = 0;
+
+  for (final med in medicines) {
+    if (!med.isActive) continue;
+    final medMins = _parseMins(med.time);
+    final h = medMins ~/ 60;
+    final m = medMins % 60;
+
+    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, h, m);
+    if (scheduled.isBefore(now.add(const Duration(seconds: 5)))) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+
+    await _scheduleNotification(
+      id: med.id.hashCode.abs() % 100000,
+      title: role == 'Patient' ? '💊 Time to take ${med.name}' : '👁 Patient medicine: ${med.name}',
+      body: '${med.dosage} · ${med.type}',
+      scheduledTime: scheduled,
+      payload: '${med.id}|${med.name}|$role',
+    );
+    count++;
+    _log('Scheduled: ${med.name} at ${med.time} (next: ${scheduled.toString().substring(0, 16)})');
+  }
+  _log('Total scheduled: $count alarms');
+}
+
+Future<void> _scheduleNotification({
+  required int id,
+  required String title,
+  required String body,
+  required tz.TZDateTime scheduledTime,
+  required String payload,
+}) async {
+  final androidDetails = AndroidNotificationDetails(
+    'med_alarm_channel',
+    'Medicine Alarms',
+    channelDescription: 'Alerts when it is time to take medicine',
+    importance: Importance.max,
+    priority: Priority.max,
+    fullScreenIntent: true,
+    category: AndroidNotificationCategory.alarm,
+    playSound: true,
+    enableVibration: true,
+    vibrationPattern: Int64List.fromList([0, 500, 200, 500, 200, 500]),
+    ongoing: false,
+    autoCancel: true,
+  );
+
+  await _notifPlugin.zonedSchedule(
+    id, title, body, scheduledTime,
+    NotificationDetails(android: androidDetails),
+    androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+    uiLocalNotificationDateInterpretation:
+        UILocalNotificationDateInterpretation.absoluteTime,
+    payload: payload,
+    matchDateTimeComponents: DateTimeComponents.time,
+  );
+}
+
+Future<void> cancelAlarm(String medId) async {
+  await _notifPlugin.cancel(medId.hashCode.abs() % 100000);
+}
+
+Future<void> snoozeAlarm(Medicine med, int minutes, String role) async {
+  final snoozeTime = tz.TZDateTime.now(tz.local).add(Duration(minutes: minutes));
+  await _scheduleNotification(
+    id: (med.id.hashCode.abs() % 100000) + 50000,
+    title: '💊 Snoozed: ${med.name}',
+    body: 'Reminder snoozed for $minutes minutes',
+    scheduledTime: snoozeTime,
+    payload: '${med.id}|${med.name}|$role',
+  );
+  _log('Snoozed ${med.name} for $minutes min');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// IN-APP ALARM CHECKER
+// Runs every 30s. Fires if medicine time is within ±3 minutes and not taken.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Key = "medId_YYYYMMDD_HHmm" — reset each new day automatically via the key
+final Map<String, DateTime> _firedAlarms = {};
+
+Timer startAlarmChecker(BuildContext context, String role) {
+  _log('Alarm checker started for role: $role');
+  _checkAndShowAlarm(context, role);
+  return Timer.periodic(const Duration(seconds: 30), (_) {
+    _checkAndShowAlarm(context, role);
+  });
+}
+
+Future<void> _checkAndShowAlarm(BuildContext context, String role) async {
+  if (!context.mounted) return;
+
+  final now = DateTime.now();
+  final nowMins = now.hour * 60 + now.minute;
+  final todayKey = '${now.year}${now.month.toString().padLeft(2,'0')}${now.day.toString().padLeft(2,'0')}';
+
+  _log('Checking alarms — now=${now.hour}:${now.minute.toString().padLeft(2,'0')} role=$role meds=${MedicineStore.medicines.length}');
+
+  final me = UserDatabase.currentUser;
+  if (me == null) { _log('No user logged in'); return; }
+
+  // ── GUARDIAN path ─────────────────────────────────────────────────────────
+  if (role != 'Patient') {
+    try {
+      final rows = await supabase
+          .from('guardian_connections')
+          .select('patient_email, patient_name')
+          .eq('guardian_email', me.email.toLowerCase())
+          .eq('status', 'accepted');
+      final patients = List<Map<String, dynamic>>.from(rows as List);
+      _log('Guardian: ${patients.length} connected patients');
+
+      for (final patient in patients) {
+        final patientEmail = patient['patient_email'] as String;
+        final patientName = patient['patient_name'] as String? ?? patientEmail;
+
+        final medRows = await supabase
+            .from('medicines')
+            .select('name, dosage, time, type')
+            .eq('user_email', patientEmail)
+            .eq('is_active', true);
+
+        for (final r in (medRows as List)) {
+          final timeStr = r['time'] as String? ?? '';
+          final medMins = _parseMins(timeStr);
+          final diff = (nowMins - medMins).abs();
+          final alarmKey = 'g_${patientEmail}_${r['name']}_${todayKey}_$medMins';
+
+          _log('  Patient $patientName med=${r['name']} time=$timeStr diff=${diff}min');
+
+          if (diff <= 3 && !_firedAlarms.containsKey(alarmKey)) {
+            _firedAlarms[alarmKey] = now;
+            _log('  → FIRING guardian alarm for ${r['name']}');
+            if (context.mounted) {
+              _showGuardianAlarmOverlay(context,
+                patientName: patientName,
+                patientEmail: patientEmail,
+                medName: r['name'] as String? ?? '',
+                dosage: r['dosage'] as String? ?? '',
+                medTime: timeStr,
+              );
+            }
+          }
+        }
+      }
+    } catch (e) {
+      _log('Guardian check error: $e');
+    }
+    return;
+  }
+
+  // ── PATIENT path ──────────────────────────────────────────────────────────
+  // Load today's taken medicines
+  Set<String> takenNames = {};
+  try {
+    final today = DateTime(now.year, now.month, now.day);
+    final rows = await supabase
+        .from('medicine_logs')
+        .select('medicine_name')
+        .eq('user_email', me.email.toLowerCase())
+        .gte('taken_at', today.toIso8601String())
+        .lt('taken_at', today.add(const Duration(days: 1)).toIso8601String());
+    takenNames = (rows as List).map((r) => r['medicine_name'] as String).toSet();
+    _log('Taken today: ${takenNames.join(', ')}');
+  } catch (e) {
+    _log('Error loading logs: $e');
+  }
+
+  // Check guardian reminders
+  try {
+    final reminders = await supabase
+        .from('guardian_reminders')
+        .select('id, medicine_name, guardian_name, message')
+        .eq('patient_email', me.email.toLowerCase())
+        .eq('shown', false)
+        .limit(5);
+    for (final r in (reminders as List)) {
+      final key = 'reminder_${r['id']}';
+      if (!_firedAlarms.containsKey(key)) {
+        _firedAlarms[key] = now;
+        supabase.from('guardian_reminders').update({'shown': true}).eq('id', r['id']);
+        if (context.mounted) {
+          _showGuardianReminderBanner(context,
+            guardianName: r['guardian_name'] as String? ?? 'Guardian',
+            medName: r['medicine_name'] as String? ?? '',
+            message: r['message'] as String? ?? '',
+          );
+        }
+      }
+    }
+  } catch (e) {
+    _log('Reminder check error: $e');
+  }
+
+  // Check each medicine
+  for (final med in MedicineStore.medicines) {
+    if (!med.isActive) continue;
+    final medMins = _parseMins(med.time);
+    final diff = (nowMins - medMins).abs();
+    final alarmKey = '${med.id}_${todayKey}_$medMins';
+
+    _log('  Med=${med.name} time=${med.time} diff=${diff}min taken=${takenNames.contains(med.name)}');
+
+    if (diff <= 3 && !takenNames.contains(med.name) && !_firedAlarms.containsKey(alarmKey)) {
+      _firedAlarms[alarmKey] = now;
+      _log('  → FIRING patient alarm for ${med.name}');
+      if (context.mounted) {
+        _showPatientAlarmOverlay(context, med);
+      }
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DEBUG PANEL — tap the clock icon in dashboard to open
+// ─────────────────────────────────────────────────────────────────────────────
+
+class AlarmDebugPanel extends StatefulWidget {
+  const AlarmDebugPanel({super.key});
+  @override
+  State<AlarmDebugPanel> createState() => _AlarmDebugPanelState();
+}
+
+class _AlarmDebugPanelState extends State<AlarmDebugPanel> {
+  List<ActiveNotification> _pending = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPending();
+  }
+
+  Future<void> _loadPending() async {
+    final list = await _notifPlugin.getActiveNotifications();
+    if (mounted) setState(() => _pending = list);
+  }
+
+  Future<void> _testNow() async {
+    final role = UserDatabase.currentUser?.role ?? 'Patient';
+    _log('Manual test triggered');
+    await _checkAndShowAlarm(context, role);
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return Scaffold(
+      backgroundColor: tp.isDark ? const Color(0xFF060D1A) : const Color(0xFFF5F7FA),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        title: Text('Alarm Debug', style: TextStyle(color: tp.textPrimary, fontWeight: FontWeight.bold)),
+        iconTheme: IconThemeData(color: tp.textPrimary),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: () { _loadPending(); setState(() {}); },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Current time
+          _card(tp, [
+            _row(tp, Icons.access_time_rounded, 'Current time',
+              DateFormat('HH:mm:ss — EEE d MMM').format(DateTime.now())),
+            _row(tp, Icons.person_rounded, 'Logged in as',
+              '${UserDatabase.currentUser?.fullName ?? 'None'} (${UserDatabase.currentUser?.role ?? '?'})'),
+            _row(tp, Icons.medication_rounded, 'Active medicines',
+              '${MedicineStore.medicines.where((m) => m.isActive).length}'),
+          ]),
+
+          const SizedBox(height: 12),
+
+          // Medicine schedule
+          Text('Medicine Schedule', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold, color: tp.textSecondary)),
+          const SizedBox(height: 8),
+          ...MedicineStore.medicines.where((m) => m.isActive).map((med) {
+            final now = DateTime.now();
+            final nowMins = now.hour * 60 + now.minute;
+            final medMins = _parseMins(med.time);
+            final diff = nowMins - medMins;
+            final status = diff.abs() <= 3 ? '🔴 DUE NOW' : diff > 3 ? '✅ Past' : '⏳ Upcoming';
+            return _card(tp, [
+              _row(tp, Icons.medication_rounded, med.name, '${med.time}  $status  (diff: ${diff}min)'),
+            ]);
+          }),
+
+          const SizedBox(height: 12),
+
+          // Test button
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _testNow,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Run Alarm Check Now'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.deepPurple,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Pending notifications
+          Text('Scheduled Notifications (${_pending.length})',
+            style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold, color: tp.textSecondary)),
+          const SizedBox(height: 8),
+          if (_pending.isEmpty)
+            _card(tp, [_row(tp, Icons.info_outline_rounded, 'No active notifications', 'Alarms fire and disappear')])
+          else
+            ..._pending.map((n) => _card(tp, [
+              _row(tp, Icons.notifications_rounded, n.title ?? '(no title)', n.body ?? ''),
+            ])),
+
+          const SizedBox(height: 12),
+
+          // Debug log
+          Text('Debug Log', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold, color: tp.textSecondary)),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: tp.glassBorder),
+            ),
+            padding: const EdgeInsets.all(12),
+            child: alarmDebugLog.isEmpty
+                ? Text('No logs yet', style: TextStyle(color: tp.textSecondary, fontSize: tp.fs(12)))
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: alarmDebugLog.map((l) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(l, style: TextStyle(
+                        fontSize: tp.fs(11),
+                        color: l.contains('FIRING') ? Colors.green
+                            : l.contains('error') || l.contains('Error') ? Colors.redAccent
+                            : tp.textSecondary,
+                        fontFamily: 'monospace',
+                      )),
+                    )).toList(),
+                  ),
+          ),
+          const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(ThemeProvider tp, List<Widget> children) => Container(
+    margin: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(
+      color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: tp.glassBorder),
+    ),
+    child: Column(children: children),
+  );
+
+  Widget _row(ThemeProvider tp, IconData icon, String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(children: [
+      Icon(icon, size: 16, color: tp.textSecondary),
+      const SizedBox(width: 8),
+      Text('$label: ', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+      Expanded(child: Text(value, style: TextStyle(fontSize: tp.fs(12), color: tp.textPrimary, fontWeight: FontWeight.w600))),
+    ]),
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GUARDIAN REMINDER BANNER
+// ─────────────────────────────────────────────────────────────────────────────
+
+void _showGuardianReminderBanner(BuildContext context, {
+  required String guardianName, required String medName, required String message,
+}) {
+  showDialog(context: context, barrierDismissible: true, builder: (_) {
+    final tp = themeProvider;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+      child: Container(
+        decoration: BoxDecoration(
+          color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.teal.withValues(alpha: 0.5), width: 2),
+        ),
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 64, height: 64,
+            decoration: BoxDecoration(shape: BoxShape.circle,
+              color: Colors.teal.withValues(alpha: 0.12),
+              border: Border.all(color: Colors.teal.withValues(alpha: 0.4))),
+            child: const Icon(Icons.notifications_active_rounded, color: Colors.teal, size: 32)),
+          const SizedBox(height: 16),
+          Text('Reminder from $guardianName',
+            style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: tp.textPrimary),
+            textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          Text(message.isNotEmpty ? message : 'Time to take $medName',
+            style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary), textAlign: TextAlign.center),
+          const SizedBox(height: 20),
+          SizedBox(width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), elevation: 0),
+              child: Text('Got it', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold)))),
+        ]),
+      ),
+    );
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOG PATIENT ALARM ACTION (visible to guardians in Alerts tab)
+// ─────────────────────────────────────────────────────────────────────────────
+
+Future<void> _logPatientAction({
+  required String patientEmail,
+  required String patientName,
+  required String medName,
+  required String action,
+  required String detail,
+}) async {
+  try {
+    await supabase.from('patient_alarm_actions').insert({
+      'patient_email': patientEmail,
+      'patient_name': patientName,
+      'medicine_name': medName,
+      'action': action,
+      'detail': detail,
+      'acted_at': DateTime.now().toIso8601String(),
+    });
+    _log('Action logged: $action for $medName');
+  } catch (e) {
+    _log('Log action error: $e');
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PATIENT ALARM OVERLAY
+// ─────────────────────────────────────────────────────────────────────────────
+
+void _showPatientAlarmOverlay(BuildContext context, Medicine med) {
+  showGeneralDialog(
+    context: context, barrierDismissible: false, barrierColor: Colors.black87,
+    transitionDuration: const Duration(milliseconds: 300),
+    transitionBuilder: (_, anim, __, child) => ScaleTransition(
+      scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack), child: child),
+    pageBuilder: (ctx, _, __) => _PatientAlarmDialog(med: med),
+  );
+}
+
+class _PatientAlarmDialog extends StatefulWidget {
+  final Medicine med;
+  const _PatientAlarmDialog({required this.med});
+  @override
+  State<_PatientAlarmDialog> createState() => _PatientAlarmDialogState();
+}
+
+class _PatientAlarmDialogState extends State<_PatientAlarmDialog>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
+      ..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() { _pulse.dispose(); super.dispose(); }
+
+  Future<void> _markTaken() async {
+    Navigator.of(context).pop();
+    final me = UserDatabase.currentUser;
+    if (me == null) return;
+    final now = DateTime.now();
+    try {
+      await supabase.from('medicine_logs').insert({
+        'medicine_id': widget.med.id,
+        'medicine_name': widget.med.name,
+        'dosage': widget.med.dosage,
+        'taken_at': now.toIso8601String(),
+        'date': '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
+        'user_email': me.email.toLowerCase(),
+        'status': 'taken',
+      });
+      _log('Marked taken: ${widget.med.name}');
+    } catch (e) { _log('Mark taken error: $e'); }
+    await _logPatientAction(
+      patientEmail: me.email.toLowerCase(),
+      patientName: me.fullName,
+      medName: widget.med.name,
+      action: 'taken',
+      detail: '${me.fullName} took ${widget.med.name}',
+    );
+    await cancelAlarm(widget.med.id);
+  }
+
+  Future<void> _snooze(int minutes) async {
+    Navigator.of(context).pop();
+    final me = UserDatabase.currentUser;
+    await snoozeAlarm(widget.med, minutes, 'Patient');
+    if (me != null) {
+      await _logPatientAction(
+        patientEmail: me.email.toLowerCase(),
+        patientName: me.fullName,
+        medName: widget.med.name,
+        action: 'snoozed_${minutes}m',
+        detail: '${me.fullName} snoozed ${widget.med.name} for $minutes minutes',
+      );
+    }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Snoozed for $minutes minutes'),
+      backgroundColor: Colors.orange, behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      duration: const Duration(seconds: 2)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    final color = widget.med.color;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Container(
+        decoration: BoxDecoration(
+          color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: color.withValues(alpha: 0.5), width: 2),
+          boxShadow: [BoxShadow(color: color.withValues(alpha: 0.3), blurRadius: 30, spreadRadius: 4)],
+        ),
+        padding: const EdgeInsets.all(28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          AnimatedBuilder(animation: _pulse, builder: (_, __) => Container(
+            width: 90, height: 90,
+            decoration: BoxDecoration(shape: BoxShape.circle,
+              color: color.withValues(alpha: 0.1 + _pulse.value * 0.15),
+              border: Border.all(color: color.withValues(alpha: 0.4 + _pulse.value * 0.4), width: 2.5)),
+            child: Icon(Icons.medication_rounded, color: color, size: 44))),
+          const SizedBox(height: 20),
+          Text('Time to take your medicine!',
+            style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary),
+            textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          Text(widget.med.name,
+            style: TextStyle(fontSize: tp.fs(22), fontWeight: FontWeight.w900, color: color),
+            textAlign: TextAlign.center),
+          const SizedBox(height: 4),
+          Text('${widget.med.dosage} · ${widget.med.type} · ${widget.med.time}',
+            style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary), textAlign: TextAlign.center),
+          if (widget.med.notes.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(widget.med.notes,
+              style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, fontStyle: FontStyle.italic),
+              textAlign: TextAlign.center),
+          ],
+          const SizedBox(height: 28),
+          SizedBox(width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _markTaken,
+              icon: const Icon(Icons.check_circle_rounded, size: 20),
+              label: Text('Take Now', style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), elevation: 0))),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              onPressed: () => _snooze(5),
+              icon: const Icon(Icons.snooze_rounded, size: 16),
+              label: Text('Snooze 5m', style: TextStyle(fontSize: tp.fs(13))),
+              style: OutlinedButton.styleFrom(foregroundColor: Colors.orange,
+                side: const BorderSide(color: Colors.orange),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))))),
+            const SizedBox(width: 10),
+            Expanded(child: OutlinedButton.icon(
+              onPressed: () => _snooze(10),
+              icon: const Icon(Icons.snooze_rounded, size: 16),
+              label: Text('Snooze 10m', style: TextStyle(fontSize: tp.fs(13))),
+              style: OutlinedButton.styleFrom(foregroundColor: Colors.orange,
+                side: const BorderSide(color: Colors.orange),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))))),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GUARDIAN ALARM OVERLAY
+// ─────────────────────────────────────────────────────────────────────────────
+
+void _showGuardianAlarmOverlay(BuildContext context, {
+  required String patientName, required String patientEmail,
+  required String medName, required String dosage, required String medTime,
+}) {
+  showGeneralDialog(
+    context: context, barrierDismissible: false, barrierColor: Colors.black87,
+    transitionDuration: const Duration(milliseconds: 300),
+    transitionBuilder: (_, anim, __, child) => ScaleTransition(
+      scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack), child: child),
+    pageBuilder: (ctx, _, __) => _GuardianAlarmDialog(
+      patientName: patientName, patientEmail: patientEmail,
+      medName: medName, dosage: dosage, medTime: medTime),
+  );
+}
+
+class _GuardianAlarmDialog extends StatefulWidget {
+  final String patientName, patientEmail, medName, dosage, medTime;
+  const _GuardianAlarmDialog({
+    required this.patientName, required this.patientEmail,
+    required this.medName, required this.dosage, required this.medTime});
+  @override
+  State<_GuardianAlarmDialog> createState() => _GuardianAlarmDialogState();
+}
+
+class _GuardianAlarmDialogState extends State<_GuardianAlarmDialog>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulse;
+  bool _sending = false, _assisted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
+      ..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() { _pulse.dispose(); super.dispose(); }
+
+  Future<void> _remindPatient() async {
+    setState(() => _sending = true);
+    try {
+      await supabase.from('guardian_reminders').insert({
+        'patient_email': widget.patientEmail,
+        'medicine_name': widget.medName,
+        'sent_at': DateTime.now().toIso8601String(),
+        'guardian_name': UserDatabase.currentUser?.fullName ?? 'Guardian',
+        'message': '${UserDatabase.currentUser?.fullName ?? 'Your guardian'} is reminding you to take ${widget.medName}',
+      });
+      _log('Reminder sent to ${widget.patientEmail} for ${widget.medName}');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Row(children: [
+          Icon(Icons.send_rounded, color: Colors.white, size: 18), SizedBox(width: 8), Text('Reminder sent')]),
+        backgroundColor: Colors.teal, behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        duration: const Duration(seconds: 2)));
+    } catch (e) { _log('Remind error: $e'); }
+    setState(() => _sending = false);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _markAssisted() async {
+    setState(() => _assisted = true);
+    try {
+      final me = UserDatabase.currentUser;
+      final now = DateTime.now();
+      await supabase.from('medicine_logs').insert({
+        'medicine_name': widget.medName, 'dosage': widget.dosage,
+        'taken_at': now.toIso8601String(),
+        'date': '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
+        'user_email': widget.patientEmail, 'status': 'assisted',
+        'assisted_by': me?.email ?? '',
+      });
+      _log('Marked assisted: ${widget.medName} for ${widget.patientEmail}');
+    } catch (e) { _log('Assisted error: $e'); }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Container(
+        decoration: BoxDecoration(
+          color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: Colors.teal.withValues(alpha: 0.5), width: 2),
+          boxShadow: [BoxShadow(color: Colors.teal.withValues(alpha: 0.25), blurRadius: 30, spreadRadius: 4)],
+        ),
+        padding: const EdgeInsets.all(28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          AnimatedBuilder(animation: _pulse, builder: (_, __) => Container(
+            width: 90, height: 90,
+            decoration: BoxDecoration(shape: BoxShape.circle,
+              color: Colors.teal.withValues(alpha: 0.1 + _pulse.value * 0.15),
+              border: Border.all(color: Colors.teal.withValues(alpha: 0.4 + _pulse.value * 0.4), width: 2.5)),
+            child: const Icon(Icons.shield_rounded, color: Colors.teal, size: 44))),
+          const SizedBox(height: 20),
+          Text('Patient Medicine Time',
+            style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary),
+            textAlign: TextAlign.center),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(color: Colors.teal.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.teal.withValues(alpha: 0.3))),
+            child: Text(widget.patientName,
+              style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: Colors.teal))),
+          const SizedBox(height: 12),
+          Text(widget.medName,
+            style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.w900, color: tp.textPrimary),
+            textAlign: TextAlign.center),
+          const SizedBox(height: 4),
+          Text('${widget.dosage} · ${widget.medTime}',
+            style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary), textAlign: TextAlign.center),
+          const SizedBox(height: 28),
+          SizedBox(width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _sending ? null : _remindPatient,
+              icon: _sending
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.notifications_active_rounded, size: 20),
+              label: Text(_sending ? 'Sending…' : 'Remind Patient',
+                style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), elevation: 0))),
+          const SizedBox(height: 10),
+          SizedBox(width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _assisted ? null : _markAssisted,
+              icon: Icon(_assisted ? Icons.check_circle_rounded : Icons.handshake_rounded, size: 18),
+              label: Text(_assisted ? 'Marked as Assisted' : 'Mark as Assisted',
+                style: TextStyle(fontSize: tp.fs(14))),
+              style: OutlinedButton.styleFrom(foregroundColor: Colors.indigo,
+                side: const BorderSide(color: Colors.indigo),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))))),
+          const SizedBox(height: 10),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('Dismiss', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary))),
+        ]),
+      ),
+    );
+  }
+}

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui';
 import 'dart:math';
 import 'dart:async';
@@ -15,9 +16,12 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:timezone/data/latest_all.dart' as tzdata;
 
 part 'guardian_screens.dart';
-
+part 'alarm_service.dart';
 // -- Password hashing (SHA-256) ----------------------------
 String hashPassword(String password) {
   final bytes = utf8.encode(password);
@@ -544,6 +548,8 @@ Future<List<Medicine>> fetchMedicines([String? userEmail]) async {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await initAlarmService();
 
   await Supabase.initialize(
     url: 'https://amswhpfzazponzsqzywe.supabase.co',
@@ -2450,6 +2456,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   int selectedIndex = 0;
+  Timer? _alarmTimer;
   late final VoidCallback _themeListener;
   Uint8List? _profileImageBytes;
 
@@ -2461,6 +2468,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     };
     themeProvider.addListener(_themeListener);
     _loadProfilePhoto();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final role = UserDatabase.currentUser?.role ?? 'Patient';
+      _alarmTimer = startAlarmChecker(context, role);
+      scheduleAllAlarms(MedicineStore.medicines, role);
+    });
   }
 
   Future<void> _loadProfilePhoto() async {
@@ -2479,6 +2491,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void dispose() {
     themeProvider.removeListener(_themeListener);
+    _alarmTimer?.cancel();
     super.dispose();
   }
 
@@ -3094,9 +3107,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   int _toMins(String time) {
-    final parts = time.split(':');
-    if (parts.length != 2) return 0;
-    return (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
+    try {
+      final parts = time.trim().split(' ');
+      final hm = parts[0].split(':');
+      int h = int.tryParse(hm[0]) ?? 0;
+      final m = int.tryParse(hm.length > 1 ? hm[1] : '0') ?? 0;
+      if (parts.length > 1) {
+        final isPm = parts[1].toUpperCase() == 'PM';
+        if (isPm && h != 12) h += 12;
+        if (!isPm && h == 12) h = 0;
+      }
+      return h * 60 + m;
+    } catch (_) { return 0; }
   }
 
   // -- HELPER: full medicine list with Taken/Missed/Upcoming -
