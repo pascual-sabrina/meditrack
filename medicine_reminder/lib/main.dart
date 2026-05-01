@@ -2630,17 +2630,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
         },
         onLogout: () async {
           Navigator.pop(context);
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.remove('session_email');
-          await prefs.remove('session_role');
-          UserDatabase.currentUser = null;
-          MedicineStore.medicines.clear();
-          if (context.mounted) {
-            Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const AuthScreen()),
-              (route) => false,
-            );
-          }
+          // Show confirmation dialog
+          showDialog(
+            context: context,
+            builder: (_) => Dialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 64, height: 64,
+                    decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.10), shape: BoxShape.circle),
+                    child: const Icon(Icons.logout_rounded, color: Colors.orange, size: 30),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Log Out?', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                  const SizedBox(height: 10),
+                  Text('You will need to log in again to access your account.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5)),
+                  const SizedBox(height: 26),
+                  Row(children: [
+                    Expanded(child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(foregroundColor: tp.textSecondary, side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)), padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                      child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w600)),
+                    )),
+                    const SizedBox(width: 12),
+                    Expanded(child: ElevatedButton(
+                      onPressed: () async {
+                        Navigator.pop(context);
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.remove('session_email');
+                        await prefs.remove('session_role');
+                        UserDatabase.currentUser = null;
+                        MedicineStore.medicines.clear();
+                        if (context.mounted) {
+                          Navigator.of(context).pushAndRemoveUntil(
+                            MaterialPageRoute(builder: (_) => const AuthScreen()),
+                            (route) => false,
+                          );
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
+                      child: Text('Log Out', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+                    )),
+                  ]),
+                ]),
+              ),
+            ),
+          );
         },
       ),
     );
@@ -8488,15 +8526,79 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
                                     onTap: isCurrent
                                         ? null
                                         : () {
-                                            UserDatabase.currentUser = acc;
-                                            Navigator.of(
-                                              context,
-                                            ).pushAndRemoveUntil(
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    const DashboardScreen(),
+                                            // Show confirmation dialog before switching
+                                            showDialog(
+                                              context: context,
+                                              builder: (_) => Dialog(
+                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                                backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(28),
+                                                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                                    Container(
+                                                      width: 64, height: 64,
+                                                      decoration: BoxDecoration(
+                                                        shape: BoxShape.circle,
+                                                        gradient: const LinearGradient(
+                                                          colors: [Color(0xFF1565C0), Color(0xFF42A5F5)],
+                                                          begin: Alignment.topLeft,
+                                                          end: Alignment.bottomRight,
+                                                        ),
+                                                      ),
+                                                      child: Center(
+                                                        child: Text(
+                                                          initials,
+                                                          style: const TextStyle(
+                                                            color: Colors.white,
+                                                            fontWeight: FontWeight.bold,
+                                                            fontSize: 24,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    Text('Switch to this account?', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                                                    const SizedBox(height: 10),
+                                                    Text(
+                                                      '${acc.fullName}\n${acc.email}\n${acc.role}',
+                                                      textAlign: TextAlign.center,
+                                                      style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5),
+                                                    ),
+                                                    const SizedBox(height: 26),
+                                                    Row(children: [
+                                                      Expanded(child: OutlinedButton(
+                                                        onPressed: () => Navigator.pop(context),
+                                                        style: OutlinedButton.styleFrom(
+                                                          foregroundColor: tp.textSecondary,
+                                                          side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
+                                                          padding: const EdgeInsets.symmetric(vertical: 13),
+                                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                                        ),
+                                                        child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w600)),
+                                                      )),
+                                                      const SizedBox(width: 12),
+                                                      Expanded(child: ElevatedButton(
+                                                        onPressed: () {
+                                                          Navigator.pop(context);
+                                                          UserDatabase.currentUser = acc;
+                                                          Navigator.of(context).pushAndRemoveUntil(
+                                                            MaterialPageRoute(builder: (_) => const DashboardScreen()),
+                                                            (route) => false,
+                                                          );
+                                                        },
+                                                        style: ElevatedButton.styleFrom(
+                                                          backgroundColor: Colors.teal,
+                                                          foregroundColor: Colors.white,
+                                                          padding: const EdgeInsets.symmetric(vertical: 13),
+                                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                                          elevation: 0,
+                                                        ),
+                                                        child: Text('Switch', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+                                                      )),
+                                                    ]),
+                                                  ]),
+                                                ),
                                               ),
-                                              (route) => false,
                                             );
                                           },
                                   ),
