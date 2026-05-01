@@ -475,7 +475,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
                   const SizedBox(width: 6),
                   GestureDetector(
                     onTap: () => _showAccountMenuStandalone(context),
-                    child: _GuardianAvatarWidget(size: 42),
+                    child: _buildGuardianAvatar(tp, 42),
                   ),
                 ]),
               ),
