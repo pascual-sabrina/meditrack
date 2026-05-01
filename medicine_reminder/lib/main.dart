@@ -406,6 +406,8 @@ class Medicine {
     'is_taken_from_device': isTakenFromDevice,
     'image_url': imageUrl.isEmpty ? null : imageUrl,
     'pill_count': pillCount,
+    'color': color.value.toInt(),
+    'icon_codepoint': icon.codePoint,
   };
 }
 
@@ -499,6 +501,12 @@ Future<List<Medicine>> fetchMedicines([String? userEmail]) async {
   final data = await query;
   return (data as List).map<Medicine>((m) {
     final isActive = m['is_active'] ?? true;
+    // Restore color from database, fallback to blue
+    final colorValue = m['color'] as int?;
+    final color = colorValue != null ? Color(colorValue) : Colors.blue;
+    // Restore icon from database, fallback to medical_services
+    final iconCodePoint = m['icon_codepoint'] as int?;
+    final icon = iconCodePoint != null ? IconData(iconCodePoint, fontFamily: 'MaterialIcons') : Icons.medical_services;
     return Medicine(
       id: m['id'],
       name: m['name'],
@@ -516,8 +524,8 @@ Future<List<Medicine>> fetchMedicines([String? userEmail]) async {
       isTakenFromDevice: m['is_taken_from_device'] ?? false,
       imageUrl: m['image_url'] ?? '',
       pillCount: m['pill_count'] ?? 0,
-      color: Colors.blue,
-      icon: Icons.medical_services,
+      color: color,
+      icon: icon,
     );
   }).toList();
 }

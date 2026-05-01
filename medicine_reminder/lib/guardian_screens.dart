@@ -1057,8 +1057,25 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                             width: 44, height: 44,
                             decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
                             child: (med['image_url'] as String? ?? '').isNotEmpty
-                                ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(med['image_url'] as String, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(Icons.medication_rounded, color: statusColor, size: 22)))
-                                : Icon(Icons.medication_rounded, color: statusColor, size: 22),
+                                ? ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Image.network(
+                                      med['image_url'] as String,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) {
+                                        // Restore icon from database
+                                        final iconCodePoint = med['icon_codepoint'] as int?;
+                                        final icon = iconCodePoint != null ? IconData(iconCodePoint, fontFamily: 'MaterialIcons') : Icons.medication_rounded;
+                                        return Icon(icon, color: statusColor, size: 22);
+                                      },
+                                    ),
+                                  )
+                                : () {
+                                    // Restore icon from database
+                                    final iconCodePoint = med['icon_codepoint'] as int?;
+                                    final icon = iconCodePoint != null ? IconData(iconCodePoint, fontFamily: 'MaterialIcons') : Icons.medication_rounded;
+                                    return Icon(icon, color: statusColor, size: 22);
+                                  }(),
                           ),
                           const SizedBox(width: 12),
                           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1081,6 +1098,12 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                               Row(mainAxisSize: MainAxisSize.min, children: [
                                 GestureDetector(
                                   onTap: () async {
+                                    // Restore color and icon from database
+                                    final colorValue = med['color'] as int?;
+                                    final color = colorValue != null ? Color(colorValue) : Colors.teal;
+                                    final iconCodePoint = med['icon_codepoint'] as int?;
+                                    final icon = iconCodePoint != null ? IconData(iconCodePoint, fontFamily: 'MaterialIcons') : Icons.medication_rounded;
+                                    
                                     final existing = Medicine(
                                       id: med['id'] as String? ?? '',
                                       name: med['name'] as String? ?? '',
@@ -1094,8 +1117,8 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                                       category: med['category'] as String? ?? '',
                                       isDone: med['is_active'] != true,
                                       userEmail: _selectedEmail!,
-                                      color: Colors.teal,
-                                      icon: Icons.medication_rounded,
+                                      color: color,
+                                      icon: icon,
                                     );
                                     // Push to form — don't touch MedicineStore, reload from Supabase after
                                     await Navigator.push(context, MaterialPageRoute(builder: (_) => MedicineFormScreen(existing: existing)));
