@@ -1094,7 +1094,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                         ),
                         child: Row(children: [
                           Container(
-                            width: 44, height: 44,
+                            width: 48, height: 48,
                             decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
                             child: (med['image_url'] as String? ?? '').isNotEmpty
                                 ? ClipRRect(
@@ -1106,7 +1106,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                                         // Restore icon from database
                                         final iconCodePoint = med['icon_codepoint'] as int?;
                                         final icon = iconCodePoint != null ? IconData(iconCodePoint, fontFamily: 'MaterialIcons') : Icons.medication_rounded;
-                                        return Icon(icon, color: statusColor, size: 22);
+                                        return Icon(icon, color: statusColor, size: 26);
                                       },
                                     ),
                                   )
@@ -1114,7 +1114,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                                     // Restore icon from database
                                     final iconCodePoint = med['icon_codepoint'] as int?;
                                     final icon = iconCodePoint != null ? IconData(iconCodePoint, fontFamily: 'MaterialIcons') : Icons.medication_rounded;
-                                    return Icon(icon, color: statusColor, size: 22);
+                                    return Icon(icon, color: statusColor, size: 26);
                                   }(),
                           ),
                           const SizedBox(width: 12),
@@ -1964,10 +1964,10 @@ class _PatientMedsTabState extends State<_PatientMedsTab> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: c.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withValues(alpha: 0.25))),
             child: Row(children: [
-              Container(width: 42, height: 42, decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+              Container(width: 46, height: 46, decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
                 child: (med['image_url'] as String? ?? '').isNotEmpty
-                    ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(med['image_url'] as String, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(Icons.medication_rounded, color: c, size: 20)))
-                    : Icon(Icons.medication_rounded, color: c, size: 20)),
+                    ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(med['image_url'] as String, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(Icons.medication_rounded, color: c, size: 24)))
+                    : Icon(Icons.medication_rounded, color: c, size: 24)),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(medName, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),

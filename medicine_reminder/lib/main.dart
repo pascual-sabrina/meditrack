@@ -11144,8 +11144,8 @@ class _MedCard extends StatelessWidget {
                             ? () => _openImageViewer(context, url: med.imageUrl)
                             : null,
                         child: Container(
-                          width: 48,
-                          height: 48,
+                          width: 52,
+                          height: 52,
                           decoration: BoxDecoration(
                             color: color.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(14),
@@ -11157,10 +11157,10 @@ class _MedCard extends StatelessWidget {
                                     med.imageUrl,
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, _, _) =>
-                                        Icon(med.icon, color: color, size: 26),
+                                        Icon(med.icon, color: color, size: 28),
                                   ),
                                 )
-                              : Icon(med.icon, color: color, size: 26),
+                              : Icon(med.icon, color: color, size: 28),
                         ),
                       ),
                     ),
