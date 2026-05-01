@@ -6003,42 +6003,164 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
                     // ── Guardian autofill picker ──────────
                     if (_guardians.isNotEmpty) ...[
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              Icon(Icons.people_rounded, size: 13, color: tp.textSecondary.withValues(alpha: 0.7)),
-                              const SizedBox(width: 5),
-                              Text('AUTOFILL FROM GUARDIAN', style: TextStyle(fontSize: tp.fs(9), fontWeight: FontWeight.w700, color: tp.textSecondary.withValues(alpha: 0.7), letterSpacing: 0.8)),
-                            ]),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: _guardians.map((g) {
-                                final name = g['guardian_name'] as String? ?? 'Guardian';
-                                return GestureDetector(
-                                  onTap: () => _autofillFromGuardian(g),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: Colors.orange.withValues(alpha: 0.10),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(color: Colors.orange.withValues(alpha: 0.35)),
-                                    ),
-                                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                      const Icon(Icons.person_rounded, size: 14, color: Colors.orange),
-                                      const SizedBox(width: 6),
-                                      Text(name, style: TextStyle(fontSize: tp.fs(12), color: Colors.orange, fontWeight: FontWeight.w600)),
-                                    ]),
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Colors.orange.withValues(alpha: tp.isDark ? 0.12 : 0.06),
+                                    Colors.deepOrange.withValues(alpha: tp.isDark ? 0.12 : 0.06),
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: Colors.orange.withValues(alpha: 0.3),
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            colors: [Colors.orange, Colors.deepOrange],
+                                          ),
+                                          borderRadius: BorderRadius.circular(10),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.orange.withValues(alpha: 0.3),
+                                              blurRadius: 6,
+                                              offset: const Offset(0, 2),
+                                            ),
+                                          ],
+                                        ),
+                                        child: const Icon(
+                                          Icons.auto_awesome_rounded,
+                                          color: Colors.white,
+                                          size: 18,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Quick Fill',
+                                              style: TextStyle(
+                                                fontSize: tp.fs(14),
+                                                fontWeight: FontWeight.bold,
+                                                color: tp.textPrimary,
+                                              ),
+                                            ),
+                                            Text(
+                                              'Select from your guardians',
+                                              style: TextStyle(
+                                                fontSize: tp.fs(10),
+                                                color: tp.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                );
-                              }).toList(),
+                                  const SizedBox(height: 12),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: _guardians.map((g) {
+                                      final name = g['guardian_name'] as String? ?? 'Guardian';
+                                      final initials = name.split(' ').map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
+                                      return GestureDetector(
+                                        onTap: () {
+                                          _autofillFromGuardian(g);
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Row(
+                                                children: [
+                                                  const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+                                                  const SizedBox(width: 10),
+                                                  Text('Auto-filled from $name'),
+                                                ],
+                                              ),
+                                              backgroundColor: Colors.orange,
+                                              duration: const Duration(seconds: 2),
+                                              behavior: SnackBarBehavior.floating,
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                            ),
+                                          );
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                          decoration: BoxDecoration(
+                                            color: tp.glassColor,
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: Colors.orange.withValues(alpha: 0.4),
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                width: 28,
+                                                height: 28,
+                                                decoration: BoxDecoration(
+                                                  gradient: const LinearGradient(
+                                                    colors: [Color(0xFF0288D1), Color(0xFF00BCD4)],
+                                                  ),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                child: Center(
+                                                  child: Text(
+                                                    initials,
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                name,
+                                                style: TextStyle(
+                                                  fontSize: tp.fs(13),
+                                                  color: tp.textPrimary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                Icons.arrow_forward_rounded,
+                                                size: 14,
+                                                color: Colors.orange.withValues(alpha: 0.7),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(height: 4),
-                            Text('Tap a guardian to auto-fill name & phone', style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary, fontStyle: FontStyle.italic)),
-                          ],
+                          ),
                         ),
                       ),
                     ],

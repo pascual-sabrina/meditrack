@@ -2007,11 +2007,317 @@ class _PatientLogsTabState extends State<_PatientLogsTab> {
     if (mounted) setState(() { _logs = logs; _loading = false; });
   }
 
+  // Analyze patterns in missed medicines
+  Map<String, dynamic> _analyzePatterns() {
+    final missedLogs = _logs.where((log) => (log['status'] as String? ?? '') == 'missed').toList();
+    
+    if (missedLogs.isEmpty) {
+      return {'hasPatterns': false};
+    }
+    
+    // Count missed doses by time of day
+    final Map<String, int> timePatterns = {
+      'Morning (6AM-12PM)': 0,
+      'Afternoon (12PM-6PM)': 0,
+      'Evening (6PM-10PM)': 0,
+      'Night (10PM-6AM)': 0,
+    };
+    
+    // Count missed doses by medicine name
+    final Map<String, int> medicinePatterns = {};
+    
+    for (final log in missedLogs) {
+      try {
+        final takenAt = DateTime.parse(log['taken_at'] as String).toLocal();
+        final hour = takenAt.hour;
+        
+        // Categorize by time of day
+        if (hour >= 6 && hour < 12) {
+          timePatterns['Morning (6AM-12PM)'] = (timePatterns['Morning (6AM-12PM)'] ?? 0) + 1;
+        } else if (hour >= 12 && hour < 18) {
+          timePatterns['Afternoon (12PM-6PM)'] = (timePatterns['Afternoon (12PM-6PM)'] ?? 0) + 1;
+        } else if (hour >= 18 && hour < 22) {
+          timePatterns['Evening (6PM-10PM)'] = (timePatterns['Evening (6PM-10PM)'] ?? 0) + 1;
+        } else {
+          timePatterns['Night (10PM-6AM)'] = (timePatterns['Night (10PM-6AM)'] ?? 0) + 1;
+        }
+        
+        // Count by medicine
+        final medName = log['medicine_name'] as String? ?? 'Unknown';
+        medicinePatterns[medName] = (medicinePatterns[medName] ?? 0) + 1;
+      } catch (_) {}
+    }
+    
+    // Find most problematic time
+    String? mostMissedTime;
+    int maxMissed = 0;
+    timePatterns.forEach((time, count) {
+      if (count > maxMissed) {
+        maxMissed = count;
+        mostMissedTime = time;
+      }
+    });
+    
+    // Find most missed medicine
+    String? mostMissedMedicine;
+    int maxMedMissed = 0;
+    medicinePatterns.forEach((med, count) {
+      if (count > maxMedMissed) {
+        maxMedMissed = count;
+        mostMissedMedicine = med;
+      }
+    });
+    
+    return {
+      'hasPatterns': true,
+      'totalMissed': missedLogs.length,
+      'mostMissedTime': mostMissedTime,
+      'mostMissedTimeCount': maxMissed,
+      'mostMissedMedicine': mostMissedMedicine,
+      'mostMissedMedicineCount': maxMedMissed,
+      'timePatterns': timePatterns,
+    };
+  }
+
+  Widget _buildPatternDetectionCard(ThemeProvider tp, Map<String, dynamic> patterns) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Colors.deepOrange.withValues(alpha: tp.isDark ? 0.15 : 0.08),
+                Colors.orange.withValues(alpha: tp.isDark ? 0.15 : 0.08),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: Colors.deepOrange.withValues(alpha: 0.3),
+              width: 1.5,
+            ),
+          ),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Colors.deepOrange, Colors.orange],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.deepOrange.withValues(alpha: 0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.analytics_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Pattern Detection',
+                          style: TextStyle(
+                            fontSize: tp.fs(16),
+                            fontWeight: FontWeight.bold,
+                            color: tp.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          'Last 30 days analysis',
+                          style: TextStyle(
+                            fontSize: tp.fs(11),
+                            color: tp.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.deepOrange.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Colors.deepOrange.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Text(
+                      '${patterns['totalMissed']} missed',
+                      style: TextStyle(
+                        fontSize: tp.fs(11),
+                        color: Colors.deepOrange,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              
+              const SizedBox(height: 16),
+              
+              // Insights
+              if (patterns['mostMissedTime'] != null) ...[
+                _buildInsightRow(
+                  tp,
+                  Icons.access_time_rounded,
+                  'Most missed time',
+                  '${patterns['mostMissedTime']} (${patterns['mostMissedTimeCount']}x)',
+                  Colors.deepOrange,
+                ),
+                const SizedBox(height: 10),
+              ],
+              
+              if (patterns['mostMissedMedicine'] != null) ...[
+                _buildInsightRow(
+                  tp,
+                  Icons.medication_rounded,
+                  'Most missed medicine',
+                  '${patterns['mostMissedMedicine']} (${patterns['mostMissedMedicineCount']}x)',
+                  Colors.orange,
+                ),
+                const SizedBox(height: 10),
+              ],
+              
+              // Time breakdown
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tp.glassColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: tp.glassBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Missed doses by time of day:',
+                      style: TextStyle(
+                        fontSize: tp.fs(12),
+                        fontWeight: FontWeight.w600,
+                        color: tp.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ...(patterns['timePatterns'] as Map<String, int>).entries.where((e) => e.value > 0).map((entry) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(
+                                color: Colors.deepOrange,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                entry.key,
+                                style: TextStyle(
+                                  fontSize: tp.fs(11),
+                                  color: tp.textSecondary,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${entry.value}',
+                              style: TextStyle(
+                                fontSize: tp.fs(11),
+                                fontWeight: FontWeight.bold,
+                                color: Colors.deepOrange,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInsightRow(ThemeProvider tp, IconData icon, String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: color, size: 16),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: tp.fs(11),
+                    color: tp.textSecondary,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: tp.fs(13),
+                    fontWeight: FontWeight.bold,
+                    color: tp.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_logs.isEmpty) return Center(child: Text('No logs in 30 days.', style: TextStyle(color: tp.textSecondary)));
+    
+    // Analyze patterns
+    final patterns = _analyzePatterns();
     
     // Group logs by month
     final Map<String, List<Map<String, dynamic>>> groupedByMonth = {};
@@ -2044,8 +2350,17 @@ class _PatientLogsTabState extends State<_PatientLogsTab> {
       onRefresh: _load,
       child: ListView.builder(
         padding: const EdgeInsets.all(16),
-        itemCount: sortedMonths.length,
-        itemBuilder: (_, monthIndex) {
+        itemCount: sortedMonths.length + (patterns['hasPatterns'] == true ? 1 : 0),
+        itemBuilder: (_, index) {
+          // Show pattern detection card first
+          if (patterns['hasPatterns'] == true && index == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _buildPatternDetectionCard(tp, patterns),
+            );
+          }
+          
+          final monthIndex = patterns['hasPatterns'] == true ? index - 1 : index;
           final monthKey = sortedMonths[monthIndex];
           final monthLogs = groupedByMonth[monthKey]!;
           
