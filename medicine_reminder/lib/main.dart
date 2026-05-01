@@ -11595,6 +11595,18 @@ class _MedsScreenState extends State<MedsScreen>
   late final VoidCallback _themeListener;
   late TabController _tabCtrl;
   String _searchQuery = '';
+  String _sortOption = 'Name A\u2013Z';
+
+  static const List<String> _sortOptions = [
+    'Name A\u2013Z',
+    'Name Z\u2013A',
+    'Time (Earliest)',
+    'Time (Latest)',
+    'Dosage A\u2013Z',
+    'Type A\u2013Z',
+    'Recently Added',
+    'Oldest Added',
+  ];
 
   static const List<String> _tabs = ['All', 'Active', 'Completed'];
 
@@ -11744,6 +11756,98 @@ class _MedsScreenState extends State<MedsScreen>
     );
     _refresh();
   }
+
+  void _showSortSheet(BuildContext context, ThemeProvider tp) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Container(
+        decoration: BoxDecoration(
+          color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40, height: 4,
+                decoration: BoxDecoration(
+                  color: tp.textSecondary.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('Sort by', style: TextStyle(fontSize: tp.fs(17), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+            const SizedBox(height: 12),
+            ..._sortOptions.map((opt) {
+              final selected = opt == _sortOption;
+              return GestureDetector(
+                onTap: () {
+                  setState(() => _sortOption = opt);
+                  Navigator.pop(context);
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? const Color(0xFF0288D1).withValues(alpha: 0.12)
+                        : tp.glassColor,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: selected
+                          ? const Color(0xFF0288D1).withValues(alpha: 0.5)
+                          : tp.glassBorder,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _sortIcon(opt),
+                        size: 18,
+                        color: selected ? const Color(0xFF0288D1) : tp.textSecondary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          opt,
+                          style: TextStyle(
+                            fontSize: tp.fs(14),
+                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                            color: selected ? const Color(0xFF0288D1) : tp.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (selected) const Icon(Icons.check_rounded, size: 18, color: Color(0xFF0288D1)),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  IconData _sortIcon(String opt) {
+    switch (opt) {
+      case 'Name A–Z': return Icons.sort_by_alpha_rounded;
+      case 'Name Z–A': return Icons.sort_by_alpha_rounded;
+      case 'Time (Earliest)': return Icons.access_time_rounded;
+      case 'Time (Latest)': return Icons.access_time_filled_rounded;
+      case 'Dosage A–Z': return Icons.medication_rounded;
+      case 'Type A–Z': return Icons.category_rounded;
+      case 'Recently Added': return Icons.fiber_new_rounded;
+      case 'Oldest Added': return Icons.history_rounded;
+      default: return Icons.sort_rounded;
+    }
+  }
+
 
   Widget _buildCompletedByMonth(ThemeProvider tp, List<Medicine> completedMeds) {
     // Group completed medicines by month
@@ -12164,6 +12268,44 @@ class _MedsScreenState extends State<MedsScreen>
           ),
 
           const SizedBox(height: 10),
+
+          // -- Sort row ------------------------------------
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Row(
+              children: [
+                Icon(Icons.sort_rounded, size: 16, color: tp.textSecondary),
+                const SizedBox(width: 6),
+                Text(
+                  'Sort:',
+                  style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () => _showSortSheet(context, tp),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: tp.glassColor,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: tp.glassBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _sortOption,
+                          style: TextStyle(fontSize: tp.fs(12), fontWeight: FontWeight.w600, color: tp.textPrimary),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: tp.textSecondary),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
 
           // -- Low stock alert banner -----------------------
           Builder(builder: (_) {
