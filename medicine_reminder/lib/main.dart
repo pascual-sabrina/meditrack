@@ -2855,10 +2855,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildMainDashboard(String firstName) {
     final tp = themeProvider;
-    final activeMeds = MedicineStore.medicines.where((m) => m.isActive).toList()
+    final allMeds = MedicineStore.medicines.where((m) => m.isActive).toList()
       ..sort((a, b) => a.time.compareTo(b.time));
 
-    return SafeArea(
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _loadTodayLogs(),
+      builder: (context, snapshot) {
+        final logs = snapshot.data ?? [];
+        final now = DateTime.now();
+        final nowMins = now.hour * 60 + now.minute;
+        final activeMeds = allMeds.where((med) {
+          final medMins = _toMins(med.time);
+          if (logs.any((l) => l['medicine_name'] == med.name)) return false;
+          if (medMins < nowMins && (nowMins - medMins) > 60) return false;
+          return true;
+        }).toList();
+
+        return SafeArea(
       child: CustomScrollView(
         slivers: [
           // -- Header --------------------------------------
@@ -3045,57 +3058,128 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
 
-          // -- Remaining count hint --------------------------
-          if (activeMeds.length > 1)
+          // -- Full medicine list with status ----------------
+          if (allMeds.isNotEmpty)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.medication_rounded,
-                      size: 18,
-                      color: tp.textSecondary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '+ ${activeMeds.length - 1} more medicine${activeMeds.length - 1 == 1 ? '' : 's'}',
-                      style: TextStyle(
-                        fontSize: tp.fs(14),
-                        fontWeight: FontWeight.w500,
-                        color: tp.textSecondary,
-                      ),
-                    ),
-                    const Spacer(),
-                    GestureDetector(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const TodaysMedicinesScreen(),
-                        ),
-                      ).then((_) => setState(() {})),
-                      child: Text(
-                        'View all',
-                        style: TextStyle(
-                          fontSize: tp.fs(13),
-                          color: tp.accentText,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                child: _buildTodaysMedicineList(tp, allMeds, logs, nowMins),
               ),
             ),
-
-          // -- Compact full-month calendar ----------------
-          // (removed)
 
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
       ),
     );
+      },
+    );
   }
+
+  // -- HELPER: load today logs ------------------------------
+  Future<List<Map<String, dynamic>>> _loadTodayLogs() async {
+    final me = UserDatabase.currentUser;
+    if (me == null) return [];
+    try {
+      final today = DateTime.now();
+      final startOfDay = DateTime(today.year, today.month, today.day);
+      final endOfDay = startOfDay.add(const Duration(days: 1));
+      final rows = await supabase
+          .from('medicine_logs')
+          .select('medicine_name, taken_at')
+          .eq('user_email', me.email.toLowerCase())
+          .gte('taken_at', startOfDay.toIso8601String())
+          .lt('taken_at', endOfDay.toIso8601String());
+      return List<Map<String, dynamic>>.from(rows as List);
+    } catch (_) { return []; }
+  }
+
+  int _toMins(String time) {
+    final parts = time.split(':');
+    if (parts.length != 2) return 0;
+    return (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
+  }
+
+  // -- HELPER: full medicine list with Taken/Missed/Upcoming -
+  Widget _buildTodaysMedicineList(
+    ThemeProvider tp,
+    List<Medicine> medicines,
+    List<Map<String, dynamic>> logs,
+    int nowMins,
+  ) {
+    return Column(
+      children: medicines.map((med) {
+        final medMins = _toMins(med.time);
+        final loggedToday = logs.any((l) => l['medicine_name'] == med.name);
+        Color statusColor;
+        String statusLabel;
+        IconData statusIcon;
+        if (!med.isActive || loggedToday) {
+          statusColor = const Color(0xFF1B5E20);
+          statusLabel = 'Taken';
+          statusIcon = Icons.check_circle_rounded;
+        } else if (medMins < nowMins && (nowMins - medMins) > 60) {
+          statusColor = const Color(0xFFB71C1C);
+          statusLabel = 'Missed';
+          statusIcon = Icons.cancel_rounded;
+        } else {
+          statusColor = const Color(0xFFF57F17);
+          statusLabel = 'Upcoming';
+          statusIcon = Icons.schedule_rounded;
+        }
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: statusColor.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: statusColor.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44, height: 44,
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: med.imageUrl.isNotEmpty
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(med.imageUrl, fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Icon(med.icon, color: statusColor, size: 22)),
+                      )
+                    : Icon(med.icon, color: statusColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(child: Text(med.name, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold, color: tp.textPrimary))),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(10)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(statusIcon, size: 11, color: statusColor),
+                          const SizedBox(width: 3),
+                          Text(statusLabel, style: TextStyle(fontSize: tp.fs(10), fontWeight: FontWeight.bold, color: statusColor)),
+                        ]),
+                      ),
+                    ]),
+                    const SizedBox(height: 3),
+                    Text('${med.dosage} · ${med.type} · ${med.time}', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                    if (med.notes.isNotEmpty) Text(med.notes, style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary, fontStyle: FontStyle.italic)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
   Widget _buildPriorityMedBox(Medicine med, ThemeProvider tp) {
     final color = med.color;
     return ClipRRect(
