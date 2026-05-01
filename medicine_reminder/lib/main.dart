@@ -7024,6 +7024,93 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen> {
             ),
           ),
         ]),
+
+        const SizedBox(height: 24),
+        Text('MEDICATION SCHEDULE VIEW', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
+        Builder(builder: (ctx) {
+          final activeMeds = MedicineStore.medicines.where((m) => m.isActive).toList();
+          if (activeMeds.isEmpty) return _sSubCard(tp, [_sSubRow(tp, icon: Icons.medication_rounded, label: 'No active medicines', showDivider: false)]);
+          return _sSubCard(tp, activeMeds.asMap().entries.map((e) => _sSubRow(tp,
+            icon: Icons.medication_rounded,
+            label: e.value.name,
+            subtitle: '  ·    ·  ',
+            iconBg: e.value.color.withValues(alpha: 0.12),
+            iconColor: e.value.color,
+            showDivider: e.key < activeMeds.length - 1,
+          )).toList());
+        }),
+
+        const SizedBox(height: 24),
+        Text('INTERVAL TYPE', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
+        _sSubCard(tp, [
+          _sSubRow(tp, icon: Icons.repeat_rounded, label: 'Every X Hours', subtitle: 'e.g. every 8 hours', iconBg: Colors.cyan.withValues(alpha: 0.10), iconColor: Colors.cyan, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('Set interval per medicine in My Medicines tab'), behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), duration: const Duration(seconds: 2)))),
+          _sSubRow(tp, icon: Icons.schedule_rounded, label: 'Specific Times', subtitle: 'e.g. 8 AM, 3 PM, 6 PM', iconBg: Colors.deepPurple.withValues(alpha: 0.10), iconColor: Colors.deepPurple, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('Set specific times per medicine in My Medicines tab'), behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), duration: const Duration(seconds: 2)))),
+          _sSubRow(tp, icon: Icons.restaurant_rounded, label: 'Before / After Meals', subtitle: 'Link dose timing to meals', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, showDivider: false, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('Set meal timing per medicine in My Medicines tab'), behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), duration: const Duration(seconds: 2)))),
+        ]),
+
+        const SizedBox(height: 24),
+        Text('MEDICATION SCHEDULE VIEW', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
+        _sSubCard(tp, [
+          ...MedicineStore.medicines.where((m) => m.isActive).map((med) =>
+            _sSubRow(tp,
+              icon: Icons.medication_rounded,
+              label: med.name,
+              subtitle: '${med.time}  ·  ${med.dosage}  ·  ${med.type}',
+              iconBg: med.color.withValues(alpha: 0.12),
+              iconColor: med.color,
+              showDivider: med != MedicineStore.medicines.where((m) => m.isActive).last,
+            )
+          ).toList(),
+        ]),
+
+        const SizedBox(height: 24),
+        Text('INTERVAL TYPE', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
+        _sSubCard(tp, [
+          _sSubRow(tp,
+            icon: Icons.repeat_rounded,
+            label: 'Every X Hours',
+            subtitle: 'e.g. every 8 hours',
+            iconBg: Colors.cyan.withValues(alpha: 0.10),
+            iconColor: Colors.cyan,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: const Text('Set interval per medicine in My Medicines tab'),
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              duration: const Duration(seconds: 2))),
+          ),
+          _sSubRow(tp,
+            icon: Icons.schedule_rounded,
+            label: 'Specific Times',
+            subtitle: 'e.g. 8 AM, 3 PM, 6 PM',
+            iconBg: Colors.deepPurple.withValues(alpha: 0.10),
+            iconColor: Colors.deepPurple,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: const Text('Set specific times per medicine in My Medicines tab'),
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              duration: const Duration(seconds: 2))),
+          ),
+          _sSubRow(tp,
+            icon: Icons.restaurant_rounded,
+            label: 'Before / After Meals',
+            subtitle: 'Link dose timing to meals',
+            iconBg: Colors.orange.withValues(alpha: 0.10),
+            iconColor: Colors.orange,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            showDivider: false,
+            onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: const Text('Set meal timing per medicine in My Medicines tab'),
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              duration: const Duration(seconds: 2))),
+          ),
+        ]),
       ],
     );
   }
