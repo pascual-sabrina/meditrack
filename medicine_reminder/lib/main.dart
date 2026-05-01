@@ -8730,6 +8730,7 @@ class MedLogEntry {
   final bool taken;
   final Color color;
   final IconData icon;
+  final DateTime? takenAt; // Actual timestamp when medicine was taken
   const MedLogEntry({
     required this.medName,
     required this.dosage,
@@ -8737,6 +8738,7 @@ class MedLogEntry {
     required this.taken,
     required this.color,
     required this.icon,
+    this.takenAt,
   });
 }
 
@@ -8748,6 +8750,7 @@ class _TimelineEntry {
   final String status; // 'taken' | 'missed' | 'pending' | 'scheduled'
   final Color color;
   final IconData icon;
+  final DateTime? takenAt; // Actual timestamp when medicine was taken
   const _TimelineEntry({
     required this.name,
     required this.dosage,
@@ -8755,6 +8758,7 @@ class _TimelineEntry {
     required this.status,
     required this.color,
     required this.icon,
+    this.takenAt,
   });
 }
 
@@ -8781,16 +8785,24 @@ class HistoryData {
       final Map<String, List<MedLogEntry>> grouped = {};
       for (final r in rows as List) {
         final date = r['date'] as String;
+        DateTime? takenAtTimestamp;
+        try {
+          if (r['taken_at'] != null) {
+            takenAtTimestamp = DateTime.parse(r['taken_at']).toLocal();
+          }
+        } catch (_) {}
+        
         grouped.putIfAbsent(date, () => []);
         grouped[date]!.add(MedLogEntry(
           medName: r['medicine_name'] ?? '',
           dosage:  r['dosage'] ?? '',
-          time:    r['taken_at'] != null
-              ? DateFormat('h:mm a').format(DateTime.parse(r['taken_at']).toLocal())
+          time:    takenAtTimestamp != null
+              ? DateFormat('h:mm a').format(takenAtTimestamp)
               : '',
           taken:   (r['status'] ?? 'taken') == 'taken',
           color:   Colors.blue,
           icon:    Icons.medication_rounded,
+          takenAt: takenAtTimestamp,
         ));
       }
       _cache.addAll(grouped);
@@ -8816,14 +8828,24 @@ class HistoryData {
       } catch (_) {
         return false;
       }
-    }).map((m) => MedLogEntry(
-      medName: m.name,
-      dosage:  m.dosage,
-      time:    m.time,
-      taken:   true, // only done medicines reach here
-      color:   m.color,
-      icon:    m.icon,
-    )).toList();
+    }).map((m) {
+      DateTime? takenAtTimestamp;
+      try {
+        if (m.completedAt.isNotEmpty) {
+          takenAtTimestamp = DateTime.parse(m.completedAt).toLocal();
+        }
+      } catch (_) {}
+      
+      return MedLogEntry(
+        medName: m.name,
+        dosage:  m.dosage,
+        time:    m.time,
+        taken:   true, // only done medicines reach here
+        color:   m.color,
+        icon:    m.icon,
+        takenAt: takenAtTimestamp,
+      );
+    }).toList();
   }
 
   static int takenCount(DateTime d) => logsFor(d).where((e) => e.taken).length;
@@ -9651,8 +9673,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final isFuture = selectedDay.isAfter(today);
     final isToday = selectedDay.isAtSameMomentAs(today);
 
-    // Build unified timeline entries: each has a status
-    // status: 'taken', 'missed', 'pending', 'scheduled'
+    // Build unified timeline entries: each has a status and timestamp
     final List<_TimelineEntry> entries = [];
 
     final activeMeds = MedicineStore.medicines.where((m) => m.isActive).toList()
@@ -9668,6 +9689,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           status: 'scheduled',
           color: med.color,
           icon: med.icon,
+          takenAt: null,
         ));
       }
     } else {
@@ -9675,7 +9697,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       final logs = HistoryData.logsFor(_selected);
       final loggedNames = logs.map((l) => l.medName.toLowerCase()).toSet();
 
-      // Add all logged entries (taken or missed)
+      // Add all logged entries (taken or missed) with their actual taken_at timestamp
       for (final log in logs) {
         entries.add(_TimelineEntry(
           name: log.medName,
@@ -9684,6 +9706,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           status: log.taken ? 'taken' : 'missed',
           color: log.color,
           icon: log.icon,
+          takenAt: log.takenAt,
         ));
       }
 
@@ -9698,12 +9721,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
             status: isToday ? 'pending' : 'missed',
             color: med.color,
             icon: med.icon,
+            takenAt: null,
           ));
         }
       }
 
-      // Sort by time string
-      entries.sort((a, b) => a.time.compareTo(b.time));
+      // Sort by actual taken time if available, otherwise by scheduled time
+      entries.sort((a, b) {
+        if (a.takenAt != null && b.takenAt != null) {
+          return b.takenAt!.compareTo(a.takenAt!); // Most recent first
+        } else if (a.takenAt != null) {
+          return -1; // Taken entries first
+        } else if (b.takenAt != null) {
+          return 1;
+        }
+        return a.time.compareTo(b.time); // Fall back to scheduled time
+      });
     }
 
     if (entries.isEmpty) {
@@ -9889,6 +9922,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                     ),
                                   ],
                                 ),
+                                // Show actual taken time if available
+                                if (entry.takenAt != null) ...[
+                                  const SizedBox(height: 3),
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.check_circle_rounded,
+                                        size: 11,
+                                        color: statusColor.withValues(alpha: 0.7),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        'Taken at ${DateFormat('h:mm a').format(entry.takenAt!.toLocal())}',
+                                        style: TextStyle(
+                                          fontSize: tp.fs(10),
+                                          color: statusColor.withValues(alpha: 0.8),
+                                          fontWeight: FontWeight.w600,
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
                           ),

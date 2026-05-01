@@ -2012,30 +2012,210 @@ class _PatientLogsTabState extends State<_PatientLogsTab> {
     final tp = themeProvider;
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_logs.isEmpty) return Center(child: Text('No logs in 30 days.', style: TextStyle(color: tp.textSecondary)));
+    
+    // Group logs by month
+    final Map<String, List<Map<String, dynamic>>> groupedByMonth = {};
+    for (final log in _logs) {
+      try {
+        final takenAt = DateTime.parse(log['taken_at'] as String).toLocal();
+        final monthKey = DateFormat('MMMM yyyy').format(takenAt);
+        groupedByMonth.putIfAbsent(monthKey, () => []);
+        groupedByMonth[monthKey]!.add(log);
+      } catch (_) {
+        // If parsing fails, use a default group
+        groupedByMonth.putIfAbsent('Unknown', () => []);
+        groupedByMonth['Unknown']!.add(log);
+      }
+    }
+    
+    // Sort months (most recent first)
+    final sortedMonths = groupedByMonth.keys.toList()..sort((a, b) {
+      try {
+        if (a == 'Unknown' || b == 'Unknown') return a == 'Unknown' ? 1 : -1;
+        final dateA = DateFormat('MMMM yyyy').parse(a);
+        final dateB = DateFormat('MMMM yyyy').parse(b);
+        return dateB.compareTo(dateA);
+      } catch (_) {
+        return 0;
+      }
+    });
+    
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView.separated(
+      child: ListView.builder(
         padding: const EdgeInsets.all(16),
-        itemCount: _logs.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 8),
-        itemBuilder: (_, i) {
-          final log = _logs[i];
-          final isTaken = (log['status'] as String? ?? '') == 'taken';
-          final c = isTaken ? const Color(0xFF1B5E20) : const Color(0xFFB71C1C);
-          String timeLabel = '';
-          try { timeLabel = DateFormat('MMM d, h:mm a').format(DateTime.parse(log['taken_at'] as String).toLocal()); } catch (_) { timeLabel = log['date'] as String? ?? ''; }
-          return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(color: c.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(14), border: Border.all(color: c.withValues(alpha: 0.2))),
-            child: Row(children: [
-              Container(width: 10, height: 10, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-              const SizedBox(width: 10),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(log['medicine_name'] as String? ?? '', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary)),
-                Text('${log['dosage'] ?? ''} · $timeLabel', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
-              ])),
-              Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)), child: Text(isTaken ? 'Taken' : 'Missed', style: TextStyle(fontSize: tp.fs(10), color: c, fontWeight: FontWeight.w700))),
-            ]),
+        itemCount: sortedMonths.length,
+        itemBuilder: (_, monthIndex) {
+          final monthKey = sortedMonths[monthIndex];
+          final monthLogs = groupedByMonth[monthKey]!;
+          
+          // Sort logs within month by date (most recent first)
+          monthLogs.sort((a, b) {
+            try {
+              final dateA = DateTime.parse(a['taken_at'] as String);
+              final dateB = DateTime.parse(b['taken_at'] as String);
+              return dateB.compareTo(dateA);
+            } catch (_) {
+              return 0;
+            }
+          });
+          
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Month header
+              Padding(
+                padding: EdgeInsets.fromLTRB(4, monthIndex == 0 ? 0 : 16, 4, 12),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF0288D1), Color(0xFF00BCD4)],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.calendar_month_rounded, color: Colors.white, size: 14),
+                          const SizedBox(width: 6),
+                          Text(
+                            monthKey,
+                            style: TextStyle(
+                              fontSize: tp.fs(13),
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: tp.glassColor,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: tp.glassBorder),
+                      ),
+                      child: Text(
+                        '${monthLogs.length} ${monthLogs.length == 1 ? 'entry' : 'entries'}',
+                        style: TextStyle(
+                          fontSize: tp.fs(11),
+                          color: tp.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Logs for this month
+              ...monthLogs.asMap().entries.map((entry) {
+                final i = entry.key;
+                final log = entry.value;
+                final isTaken = (log['status'] as String? ?? '') == 'taken';
+                final c = isTaken ? const Color(0xFF1B5E20) : const Color(0xFFB71C1C);
+                String timeLabel = '';
+                String dateLabel = '';
+                try {
+                  final takenAt = DateTime.parse(log['taken_at'] as String).toLocal();
+                  timeLabel = DateFormat('h:mm a').format(takenAt);
+                  dateLabel = DateFormat('MMM d, yyyy').format(takenAt);
+                } catch (_) {
+                  timeLabel = log['date'] as String? ?? '';
+                  dateLabel = log['date'] as String? ?? '';
+                }
+                
+                return Padding(
+                  padding: EdgeInsets.only(bottom: i == monthLogs.length - 1 ? 0 : 8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: c.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: c.withValues(alpha: 0.2)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(width: 10, height: 10, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    log['medicine_name'] as String? ?? '',
+                                    style: TextStyle(
+                                      fontSize: tp.fs(13),
+                                      fontWeight: FontWeight.w600,
+                                      color: tp.textPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    log['dosage'] ?? '',
+                                    style: TextStyle(
+                                      fontSize: tp.fs(11),
+                                      color: tp.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: c.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                isTaken ? 'Taken' : 'Missed',
+                                style: TextStyle(
+                                  fontSize: tp.fs(10),
+                                  color: c,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(Icons.calendar_today_rounded, size: 11, color: c.withValues(alpha: 0.7)),
+                            const SizedBox(width: 4),
+                            Text(
+                              dateLabel,
+                              style: TextStyle(
+                                fontSize: tp.fs(10),
+                                color: c.withValues(alpha: 0.8),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Icon(Icons.access_time_rounded, size: 11, color: c.withValues(alpha: 0.7)),
+                            const SizedBox(width: 4),
+                            Text(
+                              timeLabel,
+                              style: TextStyle(
+                                fontSize: tp.fs(10),
+                                color: c.withValues(alpha: 0.8),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ],
           );
         },
       ),
