@@ -2063,53 +2063,101 @@ class _PatientLogsTabState extends State<_PatientLogsTab> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Month header
+              // Month header with glass morphism
               Padding(
-                padding: EdgeInsets.fromLTRB(4, monthIndex == 0 ? 0 : 16, 4, 12),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: EdgeInsets.fromLTRB(0, monthIndex == 0 ? 0 : 20, 0, 12),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF0288D1), Color(0xFF00BCD4)],
+                        gradient: LinearGradient(
+                          colors: [
+                            const Color(0xFF0288D1).withValues(alpha: tp.isDark ? 0.15 : 0.08),
+                            const Color(0xFF00BCD4).withValues(alpha: tp.isDark ? 0.15 : 0.08),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: const Color(0xFF0288D1).withValues(alpha: 0.3),
+                          width: 1.5,
+                        ),
                       ),
                       child: Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.calendar_month_rounded, color: Colors.white, size: 14),
-                          const SizedBox(width: 6),
-                          Text(
-                            monthKey,
-                            style: TextStyle(
-                              fontSize: tp.fs(13),
-                              fontWeight: FontWeight.bold,
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF0288D1), Color(0xFF00BCD4)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF0288D1).withValues(alpha: 0.3),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.calendar_month_rounded,
                               color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  monthKey,
+                                  style: TextStyle(
+                                    fontSize: tp.fs(15),
+                                    fontWeight: FontWeight.bold,
+                                    color: tp.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '${monthLogs.length} ${monthLogs.length == 1 ? 'entry' : 'entries'}',
+                                  style: TextStyle(
+                                    fontSize: tp.fs(11),
+                                    color: tp.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF0288D1), Color(0xFF00BCD4)],
+                              ),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${monthLogs.length}',
+                              style: TextStyle(
+                                fontSize: tp.fs(13),
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: tp.glassColor,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: tp.glassBorder),
-                      ),
-                      child: Text(
-                        '${monthLogs.length} ${monthLogs.length == 1 ? 'entry' : 'entries'}',
-                        style: TextStyle(
-                          fontSize: tp.fs(11),
-                          color: tp.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
               // Logs for this month
