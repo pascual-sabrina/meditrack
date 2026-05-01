@@ -7078,7 +7078,23 @@ class AboutAppScreen extends StatelessWidget {
       children: [
         _sSubCard(tp, [
           _sSubRow(tp, icon: Icons.info_outline_rounded, label: 'App Version', iconBg: Colors.blueGrey.withValues(alpha: 0.10), iconColor: Colors.blueGrey, trailing: Text('v1.0.0', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary))),
-          _sSubRow(tp, icon: Icons.code_rounded, label: 'Developers', subtitle: 'Built with Flutter & Supabase', iconBg: Colors.indigo.withValues(alpha: 0.10), iconColor: Colors.indigo, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => _showCenterDialog(context, icon: Icons.code_rounded, iconColor: Colors.indigo, title: 'Developers', message: 'MediTrack is built with Flutter & Supabase.\n\nDeveloped as a personal health management app to help users track their medications and stay healthy.', onDismiss: () {})),
+          _sSubRow(
+            tp, 
+            icon: Icons.code_rounded, 
+            label: 'Developer', 
+            subtitle: 'Sabrina Pascual', 
+            iconBg: Colors.indigo.withValues(alpha: 0.10), 
+            iconColor: Colors.indigo, 
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), 
+            onTap: () => _showCenterDialog(
+              context, 
+              icon: Icons.person_rounded, 
+              iconColor: Colors.indigo, 
+              title: 'Developer', 
+              message: 'Sabrina Pascual\nBS Computer Engineering\n3rd Year Student\n\n© 2026 MediTrack\n\nBuilt with Flutter & Supabase\n\nDeveloped as a comprehensive health management application to help users track medications, manage adherence, and maintain better health outcomes.', 
+              onDismiss: () {}
+            )
+          ),
           _sSubRow(tp, icon: Icons.description_outlined, label: 'Terms and Conditions', subtitle: 'Usage terms and agreements', iconBg: Colors.cyan.withValues(alpha: 0.10), iconColor: Colors.cyan, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => _showCenterDialog(context, icon: Icons.description_outlined, iconColor: Colors.cyan, title: 'Terms and Conditions', message: 'By using MediTrack, you agree to use the app responsibly. MediTrack is not a substitute for professional medical advice. Always consult your doctor for medical decisions.', onDismiss: () {}), showDivider: false),
         ]),
       ],
@@ -10416,7 +10432,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
       .where((m) => _doneTodayIds.contains(m.id))
       .toList();
 
-  void _markDone(Medicine med) {
+  void _markDone(Medicine med) async {
     final now = DateTime.now();
     setState(() {
       med.isDone = true;
@@ -10424,21 +10440,53 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
       MedicineStore.update(med);
       _doneTodayIds.add(med.id);
     });
-    // Persist to Supabase
-    supabase.from('medicines').update({
-      'is_active': false,
-      'completed_at': now.toIso8601String(),
-    }).eq('id', med.id);
-    // Log as taken
-    supabase.from('medicine_logs').insert({
-      'medicine_id':   med.id,
-      'medicine_name': med.name,
-      'dosage':        med.dosage,
-      'taken_at':      now.toIso8601String(),
-      'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
-      'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
-      'status':        'taken',
-    });
+    
+    try {
+      // Persist to Supabase - AWAIT to ensure it completes
+      await supabase.from('medicines').update({
+        'is_active': false,
+        'completed_at': now.toIso8601String(),
+      }).eq('id', med.id);
+      
+      // Log as taken - AWAIT to ensure it completes
+      await supabase.from('medicine_logs').insert({
+        'medicine_id':   med.id,
+        'medicine_name': med.name,
+        'dosage':        med.dosage,
+        'taken_at':      now.toIso8601String(),
+        'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
+        'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
+        'status':        'taken',
+      });
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 10),
+                Text('${med.name} marked as taken'),
+              ],
+            ),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to save: $e'),
+            backgroundColor: Colors.redAccent,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -11181,27 +11229,47 @@ class _MedsScreenState extends State<MedsScreen>
                   med: med,
                   onEdit: () => _openForm(existing: med),
                   onDelete: () => _confirmDelete(med),
-                  onToggleActive: () {
+                  onToggleActive: () async {
                     final nowDone = !med.isDone;
                     final completedAt = nowDone ? DateTime.now().toIso8601String() : '';
-                    med.isDone = nowDone;
-                    med.completedAt = completedAt;
-                    supabase.from('medicines').update({
-                      'is_active': !nowDone,
-                      'completed_at': completedAt.isEmpty ? null : completedAt,
-                    }).eq('id', med.id);
-                    if (nowDone) {
-                      final now = DateTime.now();
-                      supabase.from('medicine_logs').insert({
-                        'medicine_id':   med.id,
-                        'medicine_name': med.name,
-                        'dosage':        med.dosage,
-                        'taken_at':      now.toIso8601String(),
-                        'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
-                        'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
-                        'status':        'taken',
-                      });
+                    
+                    // Update local state
+                    setState(() {
+                      med.isDone = nowDone;
+                      med.completedAt = completedAt;
+                    });
+                    
+                    try {
+                      // Update database - AWAIT to ensure it completes
+                      await supabase.from('medicines').update({
+                        'is_active': !nowDone,
+                        'completed_at': completedAt.isEmpty ? null : completedAt,
+                      }).eq('id', med.id);
+                      
+                      if (nowDone) {
+                        final now = DateTime.now();
+                        await supabase.from('medicine_logs').insert({
+                          'medicine_id':   med.id,
+                          'medicine_name': med.name,
+                          'dosage':        med.dosage,
+                          'taken_at':      now.toIso8601String(),
+                          'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
+                          'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
+                          'status':        'taken',
+                        });
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Failed to save: $e'),
+                            backgroundColor: Colors.redAccent,
+                            duration: const Duration(seconds: 3),
+                          ),
+                        );
+                      }
                     }
+                    
                     _refresh();
                   },
                 ),
@@ -11476,29 +11544,67 @@ class _MedsScreenState extends State<MedsScreen>
                           med: meds[i],
                           onEdit: () => _openForm(existing: meds[i]),
                           onDelete: () => _confirmDelete(meds[i]),
-                          onToggleActive: () {
+                          onToggleActive: () async {
                             final med = meds[i];
                             final nowDone = !med.isDone;
                             final completedAt = nowDone ? DateTime.now().toIso8601String() : '';
-                            med.isDone = nowDone;
-                            med.completedAt = completedAt;
-                            supabase.from('medicines').update({
-                              'is_active': !nowDone,
-                              'completed_at': completedAt.isEmpty ? null : completedAt,
-                            }).eq('id', med.id);
-                            // Only log as taken when marking done, never when reactivating
-                            if (nowDone) {
-                              final now = DateTime.now();
-                              supabase.from('medicine_logs').insert({
-                                'medicine_id':   med.id,
-                                'medicine_name': med.name,
-                                'dosage':        med.dosage,
-                                'taken_at':      now.toIso8601String(),
-                                'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
-                                'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
-                                'status':        'taken',
-                              });
+                            
+                            // Update local state
+                            setState(() {
+                              med.isDone = nowDone;
+                              med.completedAt = completedAt;
+                            });
+                            
+                            try {
+                              // Update database - AWAIT to ensure it completes
+                              await supabase.from('medicines').update({
+                                'is_active': !nowDone,
+                                'completed_at': completedAt.isEmpty ? null : completedAt,
+                              }).eq('id', med.id);
+                              
+                              // Only log as taken when marking done, never when reactivating
+                              if (nowDone) {
+                                final now = DateTime.now();
+                                await supabase.from('medicine_logs').insert({
+                                  'medicine_id':   med.id,
+                                  'medicine_name': med.name,
+                                  'dosage':        med.dosage,
+                                  'taken_at':      now.toIso8601String(),
+                                  'date':          '${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}',
+                                  'user_email':    UserDatabase.currentUser?.email.toLowerCase() ?? '',
+                                  'status':        'taken',
+                                });
+                                
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Row(
+                                        children: [
+                                          const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+                                          const SizedBox(width: 10),
+                                          Text('${med.name} marked as taken'),
+                                        ],
+                                      ),
+                                      backgroundColor: Colors.green,
+                                      duration: const Duration(seconds: 2),
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
+                                  );
+                                }
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Failed to save: $e'),
+                                    backgroundColor: Colors.redAccent,
+                                    duration: const Duration(seconds: 3),
+                                  ),
+                                );
+                              }
                             }
+                            
                             _refresh();
                           },
                         ),
