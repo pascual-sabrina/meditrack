@@ -797,7 +797,6 @@ void _showAppLockSheetStandalone(BuildContext context) {
             label: Text('Enable Fingerprint',
                 style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
             onPressed: () async {
-              // Verify biometric is actually available before enabling
               final localAuth = LocalAuthentication();
               bool canCheck = false;
               try { canCheck = await localAuth.canCheckBiometrics || await localAuth.isDeviceSupported(); }
@@ -811,17 +810,16 @@ void _showAppLockSheetStandalone(BuildContext context) {
                 ));
                 return;
               }
-              bool authenticated = false;
-              try {
-                authenticated = await localAuth.authenticate(
-                  localizedReason: 'Confirm your identity to enable fingerprint lock',
-                  options: const AuthenticationOptions(biometricOnly: false),
-                );
-              } catch (_) { authenticated = false; }
-              if (!authenticated) return;
-              tp.update(() => tp.appLockMode = 3);
-              parentSetSheet(() {});
+              tp.update(() {
+                tp.appLockMode = 3;
+                tp.appLockPin = '';
+              });
+              // Pop the sheet first, then notify parent — avoids setState-after-dispose
+              // because parentSetSheet belongs to a StatefulBuilder that closes with the sheet
               Navigator.of(sheetCtx).pop();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                try { parentSetSheet(() {}); } catch (_) {}
+              });
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Row(children: [
@@ -1343,13 +1341,14 @@ class _AppLockWrapperState extends State<AppLockWrapper> with WidgetsBindingObse
   bool _locked = false;
   bool _initialized = false;
   bool _wentToBackground = false;
+  // Prevent re-locking while the biometric prompt is active
+  bool _biometricPromptActive = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Only lock on first cold launch, not on every rebuild/navigation
       if (themeProvider.appLockMode != 0) {
         setState(() => _locked = true);
       }
@@ -1366,12 +1365,11 @@ class _AppLockWrapperState extends State<AppLockWrapper> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_initialized) return;
-    // Track when the app genuinely goes to the background
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      _wentToBackground = true;
+      // Don't mark as background if the biometric prompt caused the pause
+      if (!_biometricPromptActive) _wentToBackground = true;
     }
-    // Only lock when resuming from an actual background state
     if (state == AppLifecycleState.resumed &&
         _wentToBackground &&
         themeProvider.appLockMode != 0) {
@@ -1380,11 +1378,23 @@ class _AppLockWrapperState extends State<AppLockWrapper> with WidgetsBindingObse
     }
   }
 
-  void _unlock() { if (mounted) setState(() => _locked = false); }
+  void _unlock() {
+    _biometricPromptActive = false;
+    if (mounted) setState(() => _locked = false);
+  }
+
+  void _setBiometricPromptActive(bool active) {
+    _biometricPromptActive = active;
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (_locked) return AppLockScreen(onUnlocked: _unlock);
+    if (_locked) {
+      return AppLockScreen(
+        onUnlocked: _unlock,
+        onBiometricPromptStateChanged: _setBiometricPromptActive,
+      );
+    }
     return widget.child;
   }
 }
@@ -1395,7 +1405,12 @@ class _AppLockWrapperState extends State<AppLockWrapper> with WidgetsBindingObse
 
 class AppLockScreen extends StatefulWidget {
   final VoidCallback onUnlocked;
-  const AppLockScreen({super.key, required this.onUnlocked});
+  final void Function(bool active)? onBiometricPromptStateChanged;
+  const AppLockScreen({
+    super.key,
+    required this.onUnlocked,
+    this.onBiometricPromptStateChanged,
+  });
   @override
   State<AppLockScreen> createState() => _AppLockScreenState();
 }
@@ -1407,6 +1422,7 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
 
   final List<int> _entered = [];
   String? _errorMsg;
+  bool _biometricInProgress = false;
 
   // Lockout state
   int _failedAttempts = 0;
@@ -1424,7 +1440,10 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
     _shakeAnim = Tween<double>(begin: 0, end: 1).animate(
         CurvedAnimation(parent: _shakeCtrl, curve: Curves.elasticIn));
     if (_isBiometric) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _tryBiometric());
+      // Delay slightly so the screen is fully rendered before the prompt appears
+      Future.delayed(const Duration(milliseconds: 300), () {
+        if (mounted) _tryBiometric();
+      });
     }
   }
 
@@ -1436,20 +1455,57 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
   }
 
   Future<void> _tryBiometric() async {
+    if (_biometricInProgress || !mounted) return;
+    setState(() {
+      _biometricInProgress = true;
+      _errorMsg = null;
+    });
+    widget.onBiometricPromptStateChanged?.call(true);
     try {
       final canCheck = await _localAuth.canCheckBiometrics;
       final isSupported = await _localAuth.isDeviceSupported();
       if (!canCheck && !isSupported) {
         if (mounted) setState(() => _errorMsg = 'Biometrics not available on this device.');
+        widget.onBiometricPromptStateChanged?.call(false);
+        setState(() => _biometricInProgress = false);
         return;
       }
       final ok = await _localAuth.authenticate(
         localizedReason: 'Authenticate to unlock MediTrack',
-        options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: false, // false prevents hanging on some Android devices
+        ),
       );
-      if (ok && mounted) widget.onUnlocked();
-    } catch (e) {
-      if (mounted) setState(() => _errorMsg = 'Biometric error: $e');
+      widget.onBiometricPromptStateChanged?.call(false);
+      if (ok && mounted) {
+        widget.onUnlocked();
+      } else if (mounted) {
+        setState(() {
+          _biometricInProgress = false;
+          _errorMsg = 'Authentication failed. Tap the fingerprint icon to try again.';
+        });
+      }
+    } on Exception catch (e) {
+      widget.onBiometricPromptStateChanged?.call(false);
+      if (!mounted) return;
+      final msg = e.toString();
+      String friendly;
+      if (msg.contains('NotEnrolled') || msg.contains('notEnrolled')) {
+        friendly = 'No fingerprint enrolled. Please set one up in device Settings.';
+      } else if (msg.contains('LockedOut') || msg.contains('lockedOut')) {
+        friendly = 'Too many attempts. Try again later or use PIN.';
+      } else if (msg.contains('NotAvailable') || msg.contains('notAvailable')) {
+        friendly = 'Biometrics not available on this device.';
+      } else if (msg.contains('canceled') || msg.contains('cancelled')) {
+        friendly = 'Authentication cancelled. Tap the fingerprint icon to try again.';
+      } else {
+        friendly = 'Authentication error. Tap the fingerprint icon to retry.';
+      }
+      setState(() {
+        _biometricInProgress = false;
+        _errorMsg = friendly;
+      });
     }
   }
 
@@ -1555,20 +1611,49 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
 
                   if (_isBiometric) ...[
                     GestureDetector(
-                      onTap: _tryBiometric,
-                      child: Container(
-                        width: 80, height: 80,
+                      onTap: _biometricInProgress ? null : _tryBiometric,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        width: 90, height: 90,
                         decoration: BoxDecoration(
-                          color: Colors.teal.withValues(alpha: 0.12),
+                          color: _biometricInProgress
+                              ? Colors.teal.withValues(alpha: 0.2)
+                              : Colors.teal.withValues(alpha: 0.12),
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.teal.withValues(alpha: 0.4), width: 2),
+                          border: Border.all(
+                            color: Colors.teal.withValues(alpha: _biometricInProgress ? 0.7 : 0.4),
+                            width: 2,
+                          ),
                         ),
-                        child: const Icon(Icons.fingerprint_rounded, color: Colors.teal, size: 44),
+                        child: _biometricInProgress
+                            ? const Center(child: SizedBox(
+                                width: 32, height: 32,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5, color: Colors.teal)))
+                            : const Icon(Icons.fingerprint_rounded, color: Colors.teal, size: 48),
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Text('Tap to authenticate',
-                        style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                    Text(
+                      _biometricInProgress ? 'Authenticating…' : 'Tap to authenticate',
+                      style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary),
+                    ),
+                    if (_errorMsg != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3)),
+                        ),
+                        child: Text(
+                          _errorMsg!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent, height: 1.4),
+                        ),
+                      ),
+                    ],
                   ] else ...[
 
                     // Lockout banner
@@ -6612,12 +6697,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              onPressed: () {
-                tp.update(() => tp.appLockMode = 3);
-                parentSetSheet(() {});
-                setState(() {});
+              onPressed: () async {
+                final localAuth = LocalAuthentication();
+                bool canCheck = false;
+                try {
+                  canCheck = await localAuth.canCheckBiometrics ||
+                      await localAuth.isDeviceSupported();
+                } catch (_) {}
+                if (!canCheck) {
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Biometric authentication is not available on this device.'),
+                    backgroundColor: Colors.redAccent, behavior: SnackBarBehavior.floating,
+                  ));
+                  return;
+                }
+                tp.update(() {
+                  tp.appLockMode = 3;
+                  tp.appLockPin = '';
+                });
                 Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  try { parentSetSheet(() {}); } catch (_) {}
+                  try { setState(() {}); } catch (_) {}
+                });
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Row(children: [
                       const Icon(Icons.fingerprint_rounded, color: Colors.white, size: 18),
