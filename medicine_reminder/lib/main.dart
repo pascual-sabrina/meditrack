@@ -5113,7 +5113,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   final me = UserDatabase.currentUser;
                   if (me == null) return;
                   try {
-                    await supabase.from('sos_alerts').insert({'patient_email': me.email.toLowerCase(), 'patient_name': me.fullName, 'message': '?? EMERGENCY: ${me.fullName} needs immediate help!', 'sent_at': DateTime.now().toIso8601String()});
+                    await supabase.from('sos_alerts').insert({'patient_email': me.email.toLowerCase(), 'patient_name': me.fullName, 'message': '🚨 EMERGENCY: ${me.fullName} needs immediate help!', 'sent_at': DateTime.now().toIso8601String()});
                     if (context.mounted) _showCenterDialog(context, icon: Icons.check_circle_rounded, iconColor: Colors.redAccent, title: 'SOS Sent!', message: 'All your guardians have been alerted.', onDismiss: () {});
                   } catch (e) {
                     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent));
@@ -13416,11 +13416,10 @@ class _MedsScreenState extends State<MedsScreen>
               children: [
                 Expanded(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'My Medicines',
-                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: tp.fs(26),
                           fontWeight: FontWeight.bold,
@@ -13430,7 +13429,6 @@ class _MedsScreenState extends State<MedsScreen>
                       const SizedBox(height: 2),
                       Text(
                         '${MedicineStore.medicines.where((m) => m.isActive).length} active  |  ${MedicineStore.medicines.length} total',
-                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: tp.fs(13),
                           color: tp.textSecondary,
@@ -13506,7 +13504,7 @@ class _MedsScreenState extends State<MedsScreen>
                             color: tp.textPrimary,
                           ),
                           decoration: InputDecoration(
-                            hintText: 'Search medicines?',
+                            hintText: '🔍 Search medicines...',
                             hintStyle: TextStyle(
                               color: tp.textSecondary,
                               fontSize: tp.fs(14),
@@ -15425,12 +15423,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                               child: _pickerRow(
                                 tp,
                                 'MEDICINE TYPE (optional)',
-                                _type ?? '? Not set',
+                                _type ?? '— Not set',
                                 () => _showScrollPicker(
                                   title: 'Medicine Type',
-                                  options: ['? Not set', ..._types],
-                                  selected: _type ?? '? Not set',
-                                  onSelect: (v) => setState(() => _type = v == '? Not set' ? null : v),
+                                  options: ['— Not set', ..._types],
+                                  selected: _type ?? '— Not set',
+                                  onSelect: (v) => setState(() => _type = v == '— Not set' ? null : v),
                                 ),
                               ),
                             ),
@@ -15439,12 +15437,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                               child: _pickerRow(
                                 tp,
                                 'CATEGORY (optional)',
-                                _category ?? '? Not set',
+                                _category ?? '— Not set',
                                 () => _showScrollPicker(
                                   title: 'Category',
-                                  options: ['? Not set', ..._categories],
-                                  selected: _category ?? '? Not set',
-                                  onSelect: (v) => setState(() => _category = v == '? Not set' ? null : v),
+                                  options: ['— Not set', ..._categories],
+                                  selected: _category ?? '— Not set',
+                                  onSelect: (v) => setState(() => _category = v == '— Not set' ? null : v),
                                 ),
                               ),
                             ),
