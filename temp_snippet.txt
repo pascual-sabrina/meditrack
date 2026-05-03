@@ -1,0 +1,10 @@
+﻿void pickMode(int mode) {
+      Navigator.pop(context);
+      if (mode == 3) {
+        showFingerprintSetup(setSheet);
+      } else {
+        showPinSetup(mode, setSheet);
+      }
+    }
+
+    Widget lo

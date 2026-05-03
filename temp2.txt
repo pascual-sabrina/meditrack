@@ -1,0 +1,15 @@
+﻿eet(BuildContext context) {
+    final tp = themeProvider;
+    _showSheet(context, (setSheet) {
+      void pickMode(int mode) {
+        Navigator.pop(context);
+        if (mode == 3) {
+          _showFingerprintSetup(context, setSheet);
+        } else {
+          _showPinSetup(context, mode, setSheet);
+        }
+      }
+
+      Widget lockOption({
+        required IconData icon,
+      

@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+﻿import 'dart:typed_data';
 import 'dart:ui';
 import 'dart:math';
 import 'dart:async';
@@ -19,6 +19,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:local_auth/local_auth.dart';
 
 part 'guardian_screens.dart';
 part 'alarm_service.dart';
@@ -653,7 +654,9 @@ class _MyAppState extends State<MyApp> {
         colorSchemeSeed: Colors.blue,
         scaffoldBackgroundColor: Colors.transparent,
       ),
-      home: widget.hasSession ? const DashboardScreen() : const OnboardingScreen(),
+      home: widget.hasSession
+          ? AppLockWrapper(child: const DashboardScreen())
+          : const OnboardingScreen(),
     );
   }
 }
@@ -662,6 +665,730 @@ class _MyAppState extends State<MyApp> {
 // ?? ONBOARDING SCREEN
 //////////////////////////////////////////////////////////////
 
+
+// =============================================================================
+// APP LOCK — standalone functions + wrapper widget
+// =============================================================================
+
+/// Shows the App Lock setup sheet from any context (e.g. PrivacySecurityScreen).
+void _showAppLockSheetStandalone(BuildContext context) {
+  final tp = themeProvider;
+
+  void showSheet(Widget Function(StateSetter) builder) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setSheet) => Container(
+          decoration: BoxDecoration(
+            color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          padding: EdgeInsets.fromLTRB(
+            24, 16, 24,
+            24 + MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: builder(setSheet),
+        ),
+      ),
+    );
+  }
+
+  Widget sheetHandle() => Center(
+    child: Container(
+      width: 40, height: 4,
+      decoration: BoxDecoration(
+        color: tp.textSecondary.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    ),
+  );
+
+  void showPinSetup(int mode, StateSetter parentSetSheet) {
+    final pinLength = mode == 1 ? 4 : 8;
+    final pinCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? errorMsg;
+    bool showConfirm = false;
+
+    showSheet((setSheet) {
+      void trySubmit() {
+        if (!showConfirm) {
+          if (pinCtrl.text.length == pinLength) {
+            setSheet(() { showConfirm = true; errorMsg = null; });
+          } else {
+            setSheet(() => errorMsg = 'Enter a $pinLength-digit PIN.');
+          }
+        } else {
+          if (confirmCtrl.text == pinCtrl.text) {
+            tp.update(() {
+              tp.appLockMode = mode;
+              tp.appLockPin = pinCtrl.text;
+            });
+            parentSetSheet(() {});
+            Navigator.pop(context);
+            _showCenterDialog(
+              context,
+              icon: Icons.lock_rounded,
+              iconColor: Colors.deepPurple,
+              title: 'App Lock Enabled',
+              message: '$pinLength-digit PIN has been set successfully.',
+              onDismiss: () {},
+            );
+          } else {
+            setSheet(() {
+              errorMsg = 'PINs do not match. Try again.';
+              confirmCtrl.clear();
+            });
+          }
+        }
+      }
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          sheetHandle(),
+          const SizedBox(height: 18),
+          Text(
+            showConfirm ? 'Confirm PIN' : 'Set $pinLength-Digit PIN',
+            style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            showConfirm ? 'Re-enter your PIN to confirm.' : 'Enter a $pinLength-digit PIN to lock the app.',
+            style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary),
+          ),
+          const SizedBox(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(pinLength, (i) {
+              final filled = (showConfirm ? confirmCtrl : pinCtrl).text.length > i;
+              return Container(
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                width: 16, height: 16,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: filled ? Colors.deepPurple : Colors.transparent,
+                  border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.5), width: 2),
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 12),
+          if (errorMsg != null)
+            Center(child: Text(errorMsg!, style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent))),
+          const SizedBox(height: 12),
+          TextField(
+            controller: showConfirm ? confirmCtrl : pinCtrl,
+            keyboardType: TextInputType.number,
+            maxLength: pinLength,
+            obscureText: true,
+            autofocus: true,
+            textAlign: TextAlign.center,
+            decoration: InputDecoration(
+              counterText: '',
+              filled: true,
+              fillColor: tp.inputFill,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              hintText: '•' * pinLength,
+              hintStyle: TextStyle(color: tp.textSecondary, letterSpacing: 8),
+            ),
+            style: TextStyle(color: tp.textPrimary, letterSpacing: 8, fontSize: tp.fs(20)),
+            onChanged: (_) => setSheet(() { errorMsg = null; }),
+            onSubmitted: (_) => trySubmit(),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.deepPurple,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: trySubmit,
+              child: Text(showConfirm ? 'Confirm PIN' : 'Next',
+                  style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  void showFingerprintSetup(StateSetter parentSetSheet) {
+    showSheet((setSheet) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        sheetHandle(),
+        const SizedBox(height: 24),
+        Container(
+          width: 80, height: 80,
+          decoration: BoxDecoration(color: Colors.teal.withValues(alpha: 0.12), shape: BoxShape.circle),
+          child: const Icon(Icons.fingerprint_rounded, color: Colors.teal, size: 44),
+        ),
+        const SizedBox(height: 16),
+        Text('Set Up Fingerprint',
+            style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+        const SizedBox(height: 8),
+        Text(
+          'Use your device\'s biometric sensor to unlock the app quickly and securely.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5),
+        ),
+        const SizedBox(height: 28),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.teal,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            icon: const Icon(Icons.fingerprint_rounded, size: 20),
+            label: Text('Enable Fingerprint',
+                style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+            onPressed: () {
+              tp.update(() => tp.appLockMode = 3);
+              parentSetSheet(() {});
+              Navigator.pop(context);
+              _showCenterDialog(
+                context,
+                icon: Icons.fingerprint_rounded,
+                iconColor: Colors.teal,
+                title: 'Fingerprint Enabled',
+                message: 'App lock via fingerprint has been enabled.',
+                onDismiss: () {},
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14), color: tp.textSecondary)),
+        ),
+      ],
+    ));
+  }
+
+  showSheet((setSheet) {
+    void pickMode(int mode) {
+      Navigator.pop(context);
+      Future.delayed(const Duration(milliseconds: 250), () {
+        if (mode == 3) {
+          showFingerprintSetup(setSheet);
+        } else {
+          showPinSetup(mode, setSheet);
+        }
+      });
+    }
+
+    Widget lockOption({
+      required IconData icon,
+      required String label,
+      required String subtitle,
+      required Color color,
+      required int mode,
+    }) {
+      final sel = tp.appLockMode == mode;
+      return GestureDetector(
+        onTap: () => pickMode(mode),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: sel
+                ? color.withValues(alpha: 0.10)
+                : tp.isDark
+                ? Colors.white.withValues(alpha: 0.05)
+                : const Color(0xFFE3EAF2),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: sel ? color.withValues(alpha: 0.4) : Colors.transparent),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40, height: 40,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: sel ? 0.18 : 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: color, size: 20),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label,
+                        style: TextStyle(
+                          fontSize: tp.fs(15),
+                          fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+                          color: sel ? color : tp.textPrimary,
+                        )),
+                    const SizedBox(height: 2),
+                    Text(subtitle,
+                        style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+                  ],
+                ),
+              ),
+              if (sel) Icon(Icons.check_circle_rounded, color: color, size: 22),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        sheetHandle(),
+        const SizedBox(height: 18),
+        Row(children: [
+          Container(
+            width: 36, height: 36,
+            decoration: BoxDecoration(
+              color: Colors.deepPurple.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.fingerprint_rounded, color: Colors.deepPurple, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Text('App Lock',
+              style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+        ]),
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.only(left: 48),
+          child: Text('Choose how you want to secure the app.',
+              style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+        ),
+        const SizedBox(height: 20),
+        if (tp.appLockMode != 0)
+          GestureDetector(
+            onTap: () {
+              tp.update(() { tp.appLockMode = 0; tp.appLockPin = ''; });
+              setSheet(() {});
+              Navigator.pop(context);
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                color: Colors.redAccent.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.redAccent.withValues(alpha: 0.25)),
+              ),
+              child: Row(children: [
+                const Icon(Icons.lock_open_rounded, color: Colors.redAccent, size: 20),
+                const SizedBox(width: 12),
+                Text('Disable App Lock',
+                    style: TextStyle(fontSize: tp.fs(14), color: Colors.redAccent, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          ),
+        lockOption(icon: Icons.pin_outlined, label: '4-Digit PIN',
+            subtitle: 'Use a 4-digit PIN to unlock the app', color: Colors.deepPurple, mode: 1),
+        lockOption(icon: Icons.password_rounded, label: '8-Digit PIN',
+            subtitle: 'Use an 8-digit PIN for extra security', color: Colors.indigo, mode: 2),
+        lockOption(icon: Icons.fingerprint_rounded, label: 'Fingerprint',
+            subtitle: 'Use your fingerprint to unlock the app', color: Colors.teal, mode: 3),
+      ],
+    );
+  });
+}
+
+// =============================================================================
+// APP LOCK WRAPPER — lifecycle observer that shows lock screen on resume
+// =============================================================================
+
+class AppLockWrapper extends StatefulWidget {
+  final Widget child;
+  const AppLockWrapper({super.key, required this.child});
+  @override
+  State<AppLockWrapper> createState() => _AppLockWrapperState();
+}
+
+class _AppLockWrapperState extends State<AppLockWrapper> with WidgetsBindingObserver {
+  bool _locked = false;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (themeProvider.appLockMode != 0) {
+        setState(() => _locked = true);
+      }
+      _initialized = true;
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_initialized) return;
+    if (state == AppLifecycleState.resumed && themeProvider.appLockMode != 0) {
+      setState(() => _locked = true);
+    }
+  }
+
+  void _unlock() { if (mounted) setState(() => _locked = false); }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_locked) return AppLockScreen(onUnlocked: _unlock);
+    return widget.child;
+  }
+}
+
+// =============================================================================
+// APP LOCK SCREEN — PIN or biometric unlock UI
+// =============================================================================
+
+class AppLockScreen extends StatefulWidget {
+  final VoidCallback onUnlocked;
+  const AppLockScreen({super.key, required this.onUnlocked});
+  @override
+  State<AppLockScreen> createState() => _AppLockScreenState();
+}
+
+class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProviderStateMixin {
+  final LocalAuthentication _localAuth = LocalAuthentication();
+  final TextEditingController _pinCtrl = TextEditingController();
+  String? _errorMsg;
+  bool _obscure = true;
+  late final AnimationController _shakeCtrl;
+  late final Animation<double> _shakeAnim;
+
+  int get _pinLength => themeProvider.appLockMode == 1 ? 4 : 8;
+  bool get _isBiometric => themeProvider.appLockMode == 3;
+
+  @override
+  void initState() {
+    super.initState();
+    _shakeCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 400));
+    _shakeAnim = Tween<double>(begin: 0, end: 1).animate(
+        CurvedAnimation(parent: _shakeCtrl, curve: Curves.elasticIn));
+    if (_isBiometric) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _tryBiometric());
+    }
+  }
+
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    _shakeCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _tryBiometric() async {
+    try {
+      final canCheck = await _localAuth.canCheckBiometrics;
+      final isSupported = await _localAuth.isDeviceSupported();
+      if (!canCheck && !isSupported) {
+        if (mounted) setState(() => _errorMsg = 'Biometrics not available on this device.');
+        return;
+      }
+      final ok = await _localAuth.authenticate(
+        localizedReason: 'Authenticate to unlock MediTrack',
+        options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+      );
+      if (ok && mounted) widget.onUnlocked();
+    } catch (e) {
+      if (mounted) setState(() => _errorMsg = 'Biometric error: $e');
+    }
+  }
+
+  void _tryPin() {
+    if (_pinCtrl.text.trim() == themeProvider.appLockPin) {
+      widget.onUnlocked();
+    } else {
+      _pinCtrl.clear();
+      _shakeCtrl.forward(from: 0);
+      setState(() => _errorMsg = 'Incorrect PIN. Try again.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return Scaffold(
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: tp.isDark
+                ? [const Color(0xFF0A1628), const Color(0xFF000D1A)]
+                : [const Color(0xFF90CAF9), const Color(0xFFE3F2FD)],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 80, height: 80,
+                    decoration: BoxDecoration(
+                      color: Colors.deepPurple.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _isBiometric ? Icons.fingerprint_rounded : Icons.lock_rounded,
+                      color: Colors.deepPurple, size: 44,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('App Locked',
+                      style: TextStyle(fontSize: tp.fs(26), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                  const SizedBox(height: 8),
+                  Text(
+                    _isBiometric
+                        ? 'Use your fingerprint or device PIN to unlock'
+                        : 'Enter your ${_pinLength}-digit PIN to continue',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: tp.fs(14), color: tp.textSecondary),
+                  ),
+                  const SizedBox(height: 36),
+                  if (_isBiometric) ...[
+                    GestureDetector(
+                      onTap: _tryBiometric,
+                      child: Container(
+                        width: 80, height: 80,
+                        decoration: BoxDecoration(
+                          color: Colors.teal.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.teal.withValues(alpha: 0.4), width: 2),
+                        ),
+                        child: const Icon(Icons.fingerprint_rounded, color: Colors.teal, size: 44),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('Tap to authenticate',
+                        style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                  ] else ...[
+                    AnimatedBuilder(
+                      animation: _shakeAnim,
+                      builder: (context, child) => Transform.translate(
+                        offset: Offset(_shakeCtrl.isAnimating ? 8 * (0.5 - (_shakeAnim.value - 0.5).abs()) * 10 : 0, 0),
+                        child: child,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(_pinLength, (i) {
+                          final filled = _pinCtrl.text.length > i;
+                          return Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 6),
+                            width: 16, height: 16,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: filled ? Colors.deepPurple : Colors.transparent,
+                              border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.5), width: 2),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: _pinCtrl,
+                      keyboardType: TextInputType.number,
+                      maxLength: _pinLength,
+                      obscureText: _obscure,
+                      autofocus: true,
+                      textAlign: TextAlign.center,
+                      decoration: InputDecoration(
+                        counterText: '',
+                        filled: true,
+                        fillColor: tp.inputFill,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                        hintText: '•' * _pinLength,
+                        hintStyle: TextStyle(color: tp.textSecondary, letterSpacing: 8),
+                        suffixIcon: IconButton(
+                          icon: Icon(_obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                              color: tp.textSecondary),
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                        ),
+                      ),
+                      style: TextStyle(color: tp.textPrimary, letterSpacing: 8, fontSize: tp.fs(20)),
+                      onChanged: (_) => setState(() => _errorMsg = null),
+                      onSubmitted: (_) => _tryPin(),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.deepPurple,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: _tryPin,
+                        child: Text('Unlock',
+                            style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ],
+                  if (_errorMsg != null) ...[
+                    const SizedBox(height: 16),
+                    Text(_errorMsg!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: tp.fs(13), color: Colors.redAccent)),
+                  ],
+                  if (_isBiometric && themeProvider.appLockPin.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    TextButton.icon(
+                      onPressed: () => showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: Colors.transparent,
+                        builder: (_) => _PinFallbackSheet(
+                          pinLength: themeProvider.appLockPin.length,
+                          onUnlocked: widget.onUnlocked,
+                        ),
+                      ),
+                      icon: Icon(Icons.pin_outlined, color: tp.textSecondary, size: 18),
+                      label: Text('Use PIN instead',
+                          style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PinFallbackSheet extends StatefulWidget {
+  final int pinLength;
+  final VoidCallback onUnlocked;
+  const _PinFallbackSheet({required this.pinLength, required this.onUnlocked});
+  @override
+  State<_PinFallbackSheet> createState() => _PinFallbackSheetState();
+}
+
+class _PinFallbackSheetState extends State<_PinFallbackSheet> {
+  final TextEditingController _ctrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  void _tryPin() {
+    if (_ctrl.text == themeProvider.appLockPin) {
+      Navigator.pop(context);
+      widget.onUnlocked();
+    } else {
+      _ctrl.clear();
+      setState(() => _error = 'Incorrect PIN. Try again.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        decoration: BoxDecoration(
+          color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 40, height: 4,
+                decoration: BoxDecoration(color: tp.textSecondary.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(2))),
+            const SizedBox(height: 20),
+            Text('Enter PIN',
+                style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+            const SizedBox(height: 6),
+            Text('Enter your ${widget.pinLength}-digit PIN to unlock.',
+                style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(widget.pinLength, (i) {
+                final filled = _ctrl.text.length > i;
+                return Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  width: 14, height: 14,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: filled ? Colors.deepPurple : Colors.transparent,
+                    border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.5), width: 2),
+                  ),
+                );
+              }),
+            ),
+            const SizedBox(height: 16),
+            if (_error != null)
+              Text(_error!, style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent)),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _ctrl,
+              keyboardType: TextInputType.number,
+              maxLength: widget.pinLength,
+              obscureText: true,
+              autofocus: true,
+              textAlign: TextAlign.center,
+              decoration: InputDecoration(
+                counterText: '',
+                filled: true,
+                fillColor: tp.inputFill,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                hintText: '•' * widget.pinLength,
+                hintStyle: TextStyle(color: tp.textSecondary, letterSpacing: 8),
+              ),
+              style: TextStyle(color: tp.textPrimary, letterSpacing: 8, fontSize: tp.fs(20)),
+              onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) => _tryPin(),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: _tryPin,
+                child: Text('Unlock',
+                    style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
   @override
@@ -4954,11 +5681,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _showSheet(context, (setSheet) {
       void pickMode(int mode) {
         Navigator.pop(context);
-        if (mode == 3) {
-          _showFingerprintSetup(context, setSheet);
-        } else {
-          _showPinSetup(context, mode, setSheet);
-        }
+        Future.delayed(const Duration(milliseconds: 250), () {
+          if (mode == 3) {
+            _showFingerprintSetup(context, setSheet);
+          } else {
+            _showPinSetup(context, mode, setSheet);
+          }
+        });
       }
 
       Widget lockOption({
@@ -7340,10 +8069,7 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
               const SizedBox(width: 4),
               Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
             ]),
-            onTap: () {
-              final dash = context.findAncestorStateOfType<_DashboardScreenState>();
-              if (dash != null) dash._showAppLockSheet(context);
-            },
+            onTap: () => _showAppLockSheetStandalone(context),
           ),
           _sSubRow(tp,
             icon: Icons.policy_outlined,
