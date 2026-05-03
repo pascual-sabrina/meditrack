@@ -1,4 +1,4 @@
-// ignore_for_file: use_build_context_synchronously
+﻿// ignore_for_file: use_build_context_synchronously
 part of 'main.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ final FlutterLocalNotificationsPlugin _notifPlugin =
 
 bool _alarmServiceInitialized = false;
 
-// Debug log — visible in the test panel
+// Debug log  -  visible in the test panel
 final List<String> alarmDebugLog = [];
 void _log(String msg) {
   final t = DateFormat('HH:mm:ss').format(DateTime.now());
@@ -82,7 +82,7 @@ Future<void> scheduleAllAlarms(List<Medicine> medicines, String role) async {
     await _scheduleNotification(
       id: med.id.hashCode.abs() % 100000,
       title: role == 'Patient' ? '💊 Time to take ${med.name}' : '👁 Patient medicine: ${med.name}',
-      body: '${med.dosage} · ${med.type}',
+      body: '${med.dosage}  -  ${med.type}',
       scheduledTime: scheduled,
       payload: '${med.id}|${med.name}|$role',
     );
@@ -146,7 +146,7 @@ Future<void> snoozeAlarm(Medicine med, int minutes, String role) async {
 // Runs every 30s. Fires if medicine time is within ±3 minutes and not taken.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Key = "medId_YYYYMMDD_HHmm" — reset each new day automatically via the key
+// Key = "medId_YYYYMMDD_HHmm"  -  reset each new day automatically via the key
 final Map<String, DateTime> _firedAlarms = {};
 
 Timer startAlarmChecker(BuildContext context, String role) {
@@ -164,7 +164,7 @@ Future<void> _checkAndShowAlarm(BuildContext context, String role) async {
   final nowMins = now.hour * 60 + now.minute;
   final todayKey = '${now.year}${now.month.toString().padLeft(2,'0')}${now.day.toString().padLeft(2,'0')}';
 
-  _log('Checking alarms — now=${now.hour}:${now.minute.toString().padLeft(2,'0')} role=$role meds=${MedicineStore.medicines.length}');
+  _log('Checking alarms  -  now=${now.hour}:${now.minute.toString().padLeft(2,'0')} role=$role meds=${MedicineStore.medicines.length}');
 
   final me = UserDatabase.currentUser;
   if (me == null) { _log('No user logged in'); return; }
@@ -282,7 +282,7 @@ Future<void> _checkAndShowAlarm(BuildContext context, String role) async {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DEBUG PANEL — tap the clock icon in dashboard to open
+// DEBUG PANEL  -  tap the clock icon in dashboard to open
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AlarmDebugPanel extends StatefulWidget {
@@ -335,7 +335,7 @@ class _AlarmDebugPanelState extends State<AlarmDebugPanel> {
           // Current time
           _card(tp, [
             _row(tp, Icons.access_time_rounded, 'Current time',
-              DateFormat('HH:mm:ss — EEE d MMM').format(DateTime.now())),
+              DateFormat('HH:mm:ss  -  EEE d MMM').format(DateTime.now())),
             _row(tp, Icons.person_rounded, 'Logged in as',
               '${UserDatabase.currentUser?.fullName ?? 'None'} (${UserDatabase.currentUser?.role ?? '?'})'),
             _row(tp, Icons.medication_rounded, 'Active medicines',
@@ -630,7 +630,7 @@ class _PatientAlarmDialogState extends State<_PatientAlarmDialog>
             style: TextStyle(fontSize: tp.fs(22), fontWeight: FontWeight.w900, color: color),
             textAlign: TextAlign.center),
           const SizedBox(height: 4),
-          Text('${widget.med.dosage} · ${widget.med.type} · ${widget.med.time}',
+          Text('${widget.med.dosage}  -  ${widget.med.type}  -  ${widget.med.time}',
             style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary), textAlign: TextAlign.center),
           if (widget.med.notes.isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -793,7 +793,7 @@ class _GuardianAlarmDialogState extends State<_GuardianAlarmDialog>
             style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.w900, color: tp.textPrimary),
             textAlign: TextAlign.center),
           const SizedBox(height: 4),
-          Text('${widget.dosage} · ${widget.medTime}',
+          Text('${widget.dosage}  -  ${widget.medTime}',
             style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary), textAlign: TextAlign.center),
           const SizedBox(height: 28),
           SizedBox(width: double.infinity,

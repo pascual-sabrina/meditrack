@@ -1,8 +1,8 @@
-// ignore_for_file: use_build_context_synchronously
+﻿// ignore_for_file: use_build_context_synchronously
 part of 'main.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GUARDIAN SCREENS — Dashboard, Medications, Logs, Alerts, Settings
+// GUARDIAN SCREENS  -  Dashboard, Medications, Logs, Alerts, Settings
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── Top-level helpers used by guardian screens ────────────────────────────────
@@ -30,7 +30,7 @@ Widget _buildGuardianAvatar(ThemeProvider tp, double size) {
   );
 }
 
-// Interactive guardian avatar — tappable to change photo
+// Interactive guardian avatar  -  tappable to change photo
 class _GuardianAvatarWidget extends StatefulWidget {
   final double size;
   const _GuardianAvatarWidget({required this.size});
@@ -494,7 +494,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
                 child: Row(children: [
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('MediTrack', style: TextStyle(fontSize: tp.fs(24), fontWeight: FontWeight.bold, color: tp.textPrimary)),
-                    Text('${widget.role} · $firstName', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                    Text('${widget.role}  -  $firstName', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
                   ])),
                   _buildThemeToggle(),
                   const SizedBox(width: 6),
@@ -760,7 +760,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
                     const SizedBox(width: 10),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(medName, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary)),
-                      Text('${med['dosage'] ?? ''} · $timeStr${(med['notes'] as String? ?? '').isNotEmpty ? ' · ${med['notes']}' : ''}',
+                      Text('${med['dosage'] ?? ''}  -  $timeStr${(med['notes'] as String? ?? '').isNotEmpty ? '  -  ${med['notes']}' : ''}',
                           style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
                     ])),
                     Container(
@@ -1121,7 +1121,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(medName, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
                             const SizedBox(height: 2),
-                            Text('${med['dosage'] ?? ''} · ${med['frequency'] ?? ''}', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                            Text('${med['dosage'] ?? ''}  -  ${med['frequency'] ?? ''}', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
                             if ((med['notes'] as String? ?? '').isNotEmpty)
                               Text(med['notes'] as String, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, fontStyle: FontStyle.italic)),
                           ])),
@@ -1160,7 +1160,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                                       color: color,
                                       icon: icon,
                                     );
-                                    // Push to form — don't touch MedicineStore, reload from Supabase after
+                                    // Push to form  -  don't touch MedicineStore, reload from Supabase after
                                     await Navigator.push(context, MaterialPageRoute(builder: (_) => MedicineFormScreen(existing: existing)));
                                     await _loadForPatient(_selectedEmail!);
                                   },
@@ -1357,7 +1357,7 @@ class _GuardianLogsScreenState extends State<GuardianLogsScreen> {
                             const SizedBox(width: 10),
                             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(log['medicine_name'] as String? ?? '', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary)),
-                              Text('${log['dosage'] ?? ''} · $timeLabel', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                              Text('${log['dosage'] ?? ''}  -  $timeLabel', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
                             ])),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1446,12 +1446,12 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
           missedToday++;
           final overdueMins = nowMins - medMins;
           if (overdueMins >= 30) {
-            alerts.add(_GuardianAlert(patientName: name, message: '$name — "${med['name']}" not taken after ${overdueMins}min', severity: _AlertSeverity.high, time: now));
+            alerts.add(_GuardianAlert(patientName: name, message: '$name  -  "${med['name']}" not taken after ${overdueMins}min', severity: _AlertSeverity.high, time: now));
           }
         }
         final pillCount = med['pill_count'] as int? ?? 0;
         if (pillCount > 0 && pillCount <= 5) {
-          alerts.add(_GuardianAlert(patientName: name, message: '$name — Low supply: "${med['name']}" ($pillCount pills left)', severity: _AlertSeverity.medium, time: now));
+          alerts.add(_GuardianAlert(patientName: name, message: '$name  -  Low supply: "${med['name']}" ($pillCount pills left)', severity: _AlertSeverity.medium, time: now));
         }
       }
       if (missedToday >= 2) {
@@ -1971,7 +1971,7 @@ class _PatientMedsTabState extends State<_PatientMedsTab> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(medName, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
-                Text('${med['dosage'] ?? ''} · ${med['frequency'] ?? ''}', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                Text('${med['dosage'] ?? ''}  -  ${med['frequency'] ?? ''}', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
                 if ((med['notes'] as String? ?? '').isNotEmpty) Text(med['notes'] as String, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, fontStyle: FontStyle.italic)),
               ])),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -2654,7 +2654,7 @@ class _PatientAlertsTabState extends State<_PatientAlertsTab> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PATIENT PROFILE SHEET — shown when guardian taps "Details" on dashboard
+// PATIENT PROFILE SHEET  -  shown when guardian taps "Details" on dashboard
 // ─────────────────────────────────────────────────────────────────────────────
 class _PatientProfileSheet extends StatefulWidget {
   final String patientEmail;
@@ -2782,7 +2782,7 @@ class _PatientProfileSheetState extends State<_PatientProfileSheet> {
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary, fontWeight: FontWeight.w500, letterSpacing: 0.4)),
-          Text(value.isNotEmpty ? value : '—', style: TextStyle(fontSize: tp.fs(13), color: tp.textPrimary, fontWeight: FontWeight.w600)),
+          Text(value.isNotEmpty ? value : ' - ', style: TextStyle(fontSize: tp.fs(13), color: tp.textPrimary, fontWeight: FontWeight.w600)),
         ])),
       ]),
     );
@@ -2790,7 +2790,7 @@ class _PatientProfileSheetState extends State<_PatientProfileSheet> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GUARDIAN PATIENTS CARD — used in ProfileScreen for Guardian/Family role
+// GUARDIAN PATIENTS CARD  -  used in ProfileScreen for Guardian/Family role
 // ─────────────────────────────────────────────────────────────────────────────
 class _GuardianPatientsCard extends StatefulWidget {
   final ThemeProvider tp;
@@ -2933,7 +2933,7 @@ class _GuardianPatientsCardState extends State<_GuardianPatientsCard> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PROFILE CARD WIDGETS — extracted for reuse in ProfileScreen
+// PROFILE CARD WIDGETS  -  extracted for reuse in ProfileScreen
 // ─────────────────────────────────────────────────────────────────────────────
 class _ProfileHealthInfoCard extends StatelessWidget {
   final ThemeProvider tp;
@@ -2990,7 +2990,7 @@ class _ProfileHealthInfoCard extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, fontWeight: FontWeight.w500, letterSpacing: 0.5)),
             const SizedBox(height: 2),
-            Text(value.isNotEmpty ? value : '—', style: TextStyle(fontSize: tp.fs(15), color: tp.textPrimary, fontWeight: FontWeight.w600)),
+            Text(value.isNotEmpty ? value : ' - ', style: TextStyle(fontSize: tp.fs(15), color: tp.textPrimary, fontWeight: FontWeight.w600)),
           ])),
         ]),
       ),
@@ -3050,7 +3050,7 @@ class _ProfileEmergencyContactCard extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, fontWeight: FontWeight.w500, letterSpacing: 0.5)),
             const SizedBox(height: 2),
-            Text(value.isNotEmpty ? value : '—', style: TextStyle(fontSize: tp.fs(15), color: tp.textPrimary, fontWeight: FontWeight.w600)),
+            Text(value.isNotEmpty ? value : ' - ', style: TextStyle(fontSize: tp.fs(15), color: tp.textPrimary, fontWeight: FontWeight.w600)),
           ])),
         ]),
       ),
@@ -3060,7 +3060,7 @@ class _ProfileEmergencyContactCard extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GUARDIAN ADD MEDICINE SCREEN — wraps MedicineFormScreen for a patient
+// GUARDIAN ADD MEDICINE SCREEN  -  wraps MedicineFormScreen for a patient
 // ─────────────────────────────────────────────────────────────────────────────
 class _GuardianAddMedScreen extends StatelessWidget {
   final String patientEmail;
