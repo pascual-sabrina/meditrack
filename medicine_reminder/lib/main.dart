@@ -1042,12 +1042,14 @@ class AppLockWrapper extends StatefulWidget {
 class _AppLockWrapperState extends State<AppLockWrapper> with WidgetsBindingObserver {
   bool _locked = false;
   bool _initialized = false;
+  bool _wentToBackground = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Only lock on first cold launch, not on every rebuild/navigation
       if (themeProvider.appLockMode != 0) {
         setState(() => _locked = true);
       }
@@ -1064,7 +1066,16 @@ class _AppLockWrapperState extends State<AppLockWrapper> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_initialized) return;
-    if (state == AppLifecycleState.resumed && themeProvider.appLockMode != 0) {
+    // Track when the app genuinely goes to the background
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _wentToBackground = true;
+    }
+    // Only lock when resuming from an actual background state
+    if (state == AppLifecycleState.resumed &&
+        _wentToBackground &&
+        themeProvider.appLockMode != 0) {
+      _wentToBackground = false;
       setState(() => _locked = true);
     }
   }
