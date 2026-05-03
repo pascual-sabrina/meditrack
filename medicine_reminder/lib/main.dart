@@ -3576,6 +3576,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ? Colors.white.withValues(alpha: 0.08)
               : const Color(0xFFDDE8F5),
           borderRadius: BorderRadius.circular(36),
+          border: Border.all(
+            color: tp.isDark
+                ? Colors.white.withValues(alpha: 0.12)
+                : const Color(0xFF0288D1).withValues(alpha: 0.25),
+            width: 1.2,
+          ),
         ),
         child: Row(
           children: List.generate(items.length, (i) {
