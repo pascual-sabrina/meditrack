@@ -12114,10 +12114,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
       children: [
         // -- Tab switcher ------------------------------
         Container(
+          height: 40,
+          padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             color: tp.isDark
                 ? Colors.white.withValues(alpha: 0.08)
-                : const Color(0xFFDDEEF8),
+                : const Color(0xFFDDE8F5),
             borderRadius: BorderRadius.circular(22),
           ),
           child: Row(
@@ -12157,14 +12159,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
         onTap: () => setState(() => _reportTab = idx),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          curve: Curves.easeInOut,
           decoration: BoxDecoration(
             gradient: sel
                 ? const LinearGradient(
                     colors: [Color(0xFF0288D1), Color(0xFF00BCD4)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   )
                 : null,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: sel
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF0288D1).withValues(alpha: 0.35),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
           ),
           child: Center(
             child: Text(
