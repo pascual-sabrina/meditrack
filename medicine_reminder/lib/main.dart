@@ -15255,7 +15255,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     final m = widget.existing;
     if (m != null) {
       _nameCtrl.text = m.name;
-      _dosageCtrl.text = m.dosage;
+      // Strip trailing 'mg' (case-insensitive) so the integer field shows only the number
+      final rawDosage = m.dosage.trim();
+      final dosageNum = rawDosage.toLowerCase().endsWith('mg')
+          ? rawDosage.substring(0, rawDosage.length - 2).trim()
+          : rawDosage;
+      _dosageCtrl.text = dosageNum;
       _notesCtrl.text = m.notes;
       _frequency = m.frequency;
       _type = m.type.isNotEmpty ? m.type : null;
@@ -15993,11 +15998,16 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       setState(() { _error = 'Dosage is required.'; _loading = false; });
       return;
     }
+    final dosageInt = int.tryParse(_dosageCtrl.text.trim());
+    if (dosageInt == null || dosageInt <= 0) {
+      setState(() { _error = 'Dosage must be a whole number (e.g. 500).'; _loading = false; });
+      return;
+    }
 
     final m = Medicine(
       id: _isEdit ? widget.existing!.id : MedicineStore.generateId(),
       name: _nameCtrl.text.trim(),
-      dosage: _dosageCtrl.text.trim(),
+      dosage: '${dosageInt}mg',
       frequency: _frequency,
       time: _timeString,
       startDate: _startDateString,
@@ -16073,13 +16083,17 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       int maxLines = 1,
       TextInputType? keyboard,
       TextCapitalization textCapitalization = TextCapitalization.words,
+      List<TextInputFormatter>? inputFormatters,
+      Widget? suffix,
       ValueChanged<String>? onChanged,
     }) {
-      List<TextInputFormatter> formatters = [];
-      if (textCapitalization == TextCapitalization.words) {
-        formatters = [CapitalizeWordsFormatter()];
-      } else if (textCapitalization == TextCapitalization.sentences) {
-        formatters = [CapitalizeSentencesFormatter()];
+      List<TextInputFormatter> formatters = inputFormatters ?? [];
+      if (inputFormatters == null) {
+        if (textCapitalization == TextCapitalization.words) {
+          formatters = [CapitalizeWordsFormatter()];
+        } else if (textCapitalization == TextCapitalization.sentences) {
+          formatters = [CapitalizeSentencesFormatter()];
+        }
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -16108,6 +16122,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                 color: tp.textSecondary.withValues(alpha: 0.6),
                 fontSize: tp.fs(14),
               ),
+              suffixIcon: suffix != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Align(widthFactor: 1.0, heightFactor: 1.0, child: suffix),
+                    )
+                  : null,
               filled: true,
               fillColor: tp.isDark
                   ? const Color(0xFF0D2040)
@@ -16273,7 +16293,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                                             Text(
                                               _dosageCtrl.text.isEmpty
                                                   ? 'Dosage'
-                                                  : _dosageCtrl.text,
+                                                  : '${_dosageCtrl.text}mg',
                                               style: TextStyle(
                                                 fontSize: tp.fs(12),
                                                 color: tp.textSecondary,
@@ -16453,9 +16473,13 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                           onChanged: (_) => setState(() {}),
                         ),
                         field(
-                          'DOSAGE',
+                          'DOSAGE (mg)',
                           _dosageCtrl,
-                          hint: 'e.g. 500mg',
+                          hint: 'e.g. 500',
+                          keyboard: TextInputType.number,
+                          textCapitalization: TextCapitalization.none,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          suffix: Text('mg', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, fontWeight: FontWeight.w500)),
                           onChanged: (_) => setState(() {}),
                         ),
                         // Auto-detected fields (read-only display)
@@ -16656,7 +16680,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                             ),
                       label: Text(
                         _loading
-                            ? 'Saving?'
+                            ? 'Saving..'
                             : _isEdit ? 'Save Changes' : 'Add Medicine',
                         style: TextStyle(
                           fontSize: tp.fs(16),
@@ -18013,6 +18037,7 @@ class _ManageGuardiansScreen extends StatefulWidget {
 class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
   late final VoidCallback _themeListener;
   List<Map<String, dynamic>> _guardians = [];
+  List<Map<String, dynamic>> _pendingRequests = []; // guardian requests awaiting patient approval
   bool _loading = true;
 
   @override
@@ -18040,8 +18065,20 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
           .eq('patient_email', me.email.toLowerCase())
           .eq('status', 'accepted')
           .order('created_at');
+      // Load pending edit access requests from guardians
+      List<Map<String, dynamic>> pending = [];
+      try {
+        final reqRows = await supabase
+            .from('medication_access_requests')
+            .select()
+            .eq('patient_email', me.email.toLowerCase())
+            .eq('status', 'pending')
+            .order('created_at', ascending: false);
+        pending = List<Map<String, dynamic>>.from(reqRows as List);
+      } catch (_) {}
       setState(() {
         _guardians = List<Map<String, dynamic>>.from(rows as List);
+        _pendingRequests = pending;
         _loading = false;
       });
     } catch (_) {
@@ -18137,28 +18174,42 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
     }
   }
 
-  Future<void> _sendEditAccessRequest(Map<String, dynamic> guardian) async {
+  // Respond to a guardian's edit access request (patient accepts or declines)
+  Future<void> _respondToGuardianRequest(Map<String, dynamic> req, bool accept) async {
     final me = UserDatabase.currentUser;
     if (me == null) return;
-    final guardianEmail = guardian['guardian_email'] as String;
-    final guardianName = guardian['guardian_name'] as String? ?? guardianEmail;
+    final guardianEmail = req['guardian_email'] as String;
+    final guardianName = req['guardian_name'] as String? ?? guardianEmail;
     try {
-      await supabase.from('medication_access_requests').upsert({
-        'patient_email': me.email.toLowerCase(),
-        'patient_name': me.fullName,
-        'guardian_email': guardianEmail,
-        'status': 'pending',
-      }, onConflict: 'patient_email,guardian_email');
+      await supabase.from('medication_access_requests')
+          .update({
+            'status': accept ? 'accepted' : 'declined',
+            'responded_at': DateTime.now().toIso8601String(),
+          })
+          .eq('patient_email', me.email.toLowerCase())
+          .eq('guardian_email', guardianEmail);
+
+      if (accept) {
+        await supabase.from('guardian_connections')
+            .update({'can_edit_medications': true})
+            .eq('patient_email', me.email.toLowerCase())
+            .eq('guardian_email', guardianEmail);
+      }
+
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Request sent to $guardianName'), backgroundColor: Colors.deepPurple),
-      );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(accept
+              ? 'Edit access granted to $guardianName'
+              : 'Request from $guardianName declined'),
+          backgroundColor: accept ? Colors.teal : Colors.blueGrey,
+        ));
+        _loadGuardians();
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent),
-      );
+          SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent),
+        );
       }
     }
   }
@@ -18291,11 +18342,77 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
   }
 
   Widget _buildList(ThemeProvider tp) {
-    return ListView.separated(
+    return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      itemCount: _guardians.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (_, i) => _buildGuardianCard(tp, _guardians[i]),
+      children: [
+        // -- Pending edit access requests from guardians --
+        if (_pendingRequests.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              const Icon(Icons.notifications_active_rounded, size: 14, color: Colors.deepPurple),
+              const SizedBox(width: 6),
+              Text('EDIT ACCESS REQUESTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: Colors.deepPurple, letterSpacing: 0.8)),
+            ]),
+          ),
+          ..._pendingRequests.map((req) {
+            final guardianName = req['guardian_name'] as String? ?? req['guardian_email'] as String? ?? 'Guardian';
+            final initials = guardianName.trim().split(' ').map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.deepPurple.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.3)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(
+                    width: 40, height: 40,
+                    decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0D9488), Color(0xFF0891B2)]), shape: BoxShape.circle),
+                    child: Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(guardianName, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                    Text('Requesting permission to edit your medications', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+                  ])),
+                ]),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(child: OutlinedButton(
+                    onPressed: () => _respondToGuardianRequest(req, false),
+                    style: OutlinedButton.styleFrom(foregroundColor: tp.textSecondary, side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)), padding: const EdgeInsets.symmetric(vertical: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                    child: Text('Decline', style: TextStyle(fontSize: tp.fs(13))),
+                  )),
+                  const SizedBox(width: 10),
+                  Expanded(child: ElevatedButton(
+                    onPressed: () => _respondToGuardianRequest(req, true),
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
+                    child: Text('Accept', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold)),
+                  )),
+                ]),
+              ]),
+            );
+          }),
+          if (_guardians.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                const Icon(Icons.people_rounded, size: 14, color: Color(0xFF0288D1)),
+                const SizedBox(width: 6),
+                Text('MY GUARDIANS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: const Color(0xFF0288D1), letterSpacing: 0.8)),
+              ]),
+            ),
+          ],
+        ],
+        // -- Guardian cards --
+        ..._guardians.asMap().entries.map((e) => Padding(
+          padding: EdgeInsets.only(bottom: e.key < _guardians.length - 1 ? 12 : 0),
+          child: _buildGuardianCard(tp, e.value),
+        )),
+      ],
     );
   }
 
@@ -18376,7 +18493,7 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
             // -- Divider ----------------------------------
             Divider(color: tp.glassBorder.withValues(alpha: 0.4), height: 1),
             const SizedBox(height: 12),
-            // -- Permission row ---------------------------
+            // -- Permission row (read-only; guardian requests, patient approves) --
             Row(
               children: [
                 Container(
@@ -18407,51 +18524,31 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
                     ],
                   ),
                 ),
-                // Toggle
-                GestureDetector(
-                  onTap: () => _toggleEditPermission(g, !canEdit),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    width: 50,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: canEdit ? Colors.teal : tp.textSecondary.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: AnimatedAlign(
-                      duration: const Duration(milliseconds: 200),
-                      alignment: canEdit ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        width: 22, height: 22,
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                        child: Icon(
-                          canEdit ? Icons.check_rounded : Icons.close_rounded,
-                          size: 12,
-                          color: canEdit ? Colors.teal : Colors.grey,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 10),
-            // -- Request edit access button ----------------
-            if (!canEdit)
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.send_rounded, size: 15),
-                  label: Text('Request Edit Access', style: TextStyle(fontSize: tp.fs(12), fontWeight: FontWeight.w600)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.deepPurple,
-                    side: BorderSide(color: Colors.deepPurple.withValues(alpha: 0.4)),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  onPressed: () => _sendEditAccessRequest(g),
+            // -- Edit access status (read-only for patient; guardian requests, patient approves) --
+            if (canEdit)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.teal.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.teal.withValues(alpha: 0.25)),
                 ),
+                child: Row(children: [
+                  const Icon(Icons.edit_rounded, size: 14, color: Colors.teal),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Has edit access to your medications', style: TextStyle(fontSize: tp.fs(12), color: Colors.teal, fontWeight: FontWeight.w500))),
+                  GestureDetector(
+                    onTap: () => _toggleEditPermission(g, false),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+                      child: Text('Revoke', style: TextStyle(fontSize: tp.fs(11), color: Colors.redAccent, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                ]),
               ),
           ],
         ),

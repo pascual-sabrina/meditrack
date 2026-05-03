@@ -964,6 +964,39 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
     }
   }
 
+  Future<void> _requestEditAccess() async {
+    final me = UserDatabase.currentUser;
+    if (me == null || _selectedEmail == null) return;
+    final conn = _patients.firstWhere(
+      (p) => p['patient_email'] == _selectedEmail,
+      orElse: () => {},
+    );
+    final patientName = conn['patient_name'] as String? ?? _selectedEmail!;
+    try {
+      await supabase.from('medication_access_requests').upsert({
+        'patient_email': _selectedEmail!.toLowerCase(),
+        'patient_name': patientName,
+        'guardian_email': me.email.toLowerCase(),
+        'guardian_name': me.fullName,
+        'status': 'pending',
+      }, onConflict: 'patient_email,guardian_email');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Edit access request sent to $patientName'),
+            backgroundColor: Colors.deepPurple,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
   Future<void> _deleteMed(Map<String, dynamic> med) async {
     final tp = themeProvider;
     final confirmed = await showDialog<bool>(
@@ -1040,6 +1073,19 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                   const Icon(Icons.add_rounded, color: Colors.teal, size: 16),
                   const SizedBox(width: 4),
                   Text('Add', style: TextStyle(fontSize: tp.fs(12), color: Colors.teal, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+            ),
+          if (!_canEdit && _selectedEmail != null)
+            GestureDetector(
+              onTap: _requestEditAccess,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(color: Colors.deepPurple.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.3))),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.send_rounded, color: Colors.deepPurple, size: 14),
+                  const SizedBox(width: 4),
+                  Text('Request Edit', style: TextStyle(fontSize: tp.fs(12), color: Colors.deepPurple, fontWeight: FontWeight.w600)),
                 ]),
               ),
             ),
@@ -1429,7 +1475,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
     setState(() => _loading = true);
     final me = UserDatabase.currentUser;
 
-    // Load pending access requests for this guardian
+    // Load outgoing edit access requests from this guardian (to see their status)
     List<Map<String, dynamic>> requests = [];
     if (me != null) {
       try {
@@ -1437,7 +1483,6 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
             .from('medication_access_requests')
             .select()
             .eq('guardian_email', me.email.toLowerCase())
-            .eq('status', 'pending')
             .order('created_at', ascending: false);
         requests = List<Map<String, dynamic>>.from(rows as List);
       } catch (_) {}
@@ -1543,30 +1588,19 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
     });
   }
 
-  Future<void> _respondToRequest(Map<String, dynamic> req, bool accept) async {
+  Future<void> _cancelEditRequest(Map<String, dynamic> req) async {
     final me = UserDatabase.currentUser;
     if (me == null) return;
     final patientEmail = req['patient_email'] as String;
-    final patientName = req['patient_name'] as String? ?? patientEmail;
     try {
-      // Update request status
       await supabase.from('medication_access_requests')
-          .update({'status': accept ? 'accepted' : 'declined', 'responded_at': DateTime.now().toIso8601String()})
+          .delete()
           .eq('patient_email', patientEmail)
           .eq('guardian_email', me.email.toLowerCase());
-
-      if (accept) {
-        // Grant can_edit_medications in guardian_connections
-        await supabase.from('guardian_connections')
-            .update({'can_edit_medications': true})
-            .eq('patient_email', patientEmail)
-            .eq('guardian_email', me.email.toLowerCase());
-      }
-
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(accept ? 'Access granted to $patientName\'s medications' : 'Request declined'),
-          backgroundColor: accept ? Colors.teal : Colors.blueGrey,
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Edit access request cancelled'),
+          backgroundColor: Colors.blueGrey,
         ));
         _load();
       }
@@ -1578,7 +1612,8 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
-    final totalCount = _accessRequests.length + _alerts.length;
+    final pendingRequestCount = _accessRequests.where((r) => (r['status'] as String? ?? '') == 'pending').length;
+    final totalCount = pendingRequestCount + _alerts.length;
 
     return SafeArea(child: Column(children: [
       Padding(
@@ -1597,7 +1632,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
       ),
       Expanded(child: _loading
           ? const Center(child: CircularProgressIndicator())
-          : (totalCount == 0 && _activityFeed.isEmpty)
+          : (totalCount == 0 && _activityFeed.isEmpty && _accessRequests.isEmpty)
               ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.check_circle_outline_rounded, size: 56, color: const Color(0xFF1B5E20).withValues(alpha: 0.5)),
                   const SizedBox(height: 16),
@@ -1610,53 +1645,80 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     children: [
-                      // -- Access requests (top priority) ------
+                      // -- Edit access request statuses (outgoing) ------
                       if (_accessRequests.isNotEmpty) ...[
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Row(children: [
-                            const Icon(Icons.notifications_active_rounded, size: 14, color: Colors.deepPurple),
+                            const Icon(Icons.send_rounded, size: 14, color: Colors.deepPurple),
                             const SizedBox(width: 6),
-                            Text('MEDICATION ACCESS REQUESTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: Colors.deepPurple, letterSpacing: 0.8)),
+                            Text('EDIT ACCESS REQUESTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: Colors.deepPurple, letterSpacing: 0.8)),
                           ]),
                         ),
                         ..._accessRequests.map((req) {
                           final patientName = req['patient_name'] as String? ?? req['patient_email'] as String? ?? 'Patient';
+                          final status = req['status'] as String? ?? 'pending';
                           final initials = patientName.trim().split(' ').map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
+                          Color statusColor;
+                          IconData statusIcon;
+                          String statusLabel;
+                          if (status == 'accepted') {
+                            statusColor = Colors.teal;
+                            statusIcon = Icons.check_circle_rounded;
+                            statusLabel = 'Accepted';
+                          } else if (status == 'declined') {
+                            statusColor = Colors.redAccent;
+                            statusIcon = Icons.cancel_rounded;
+                            statusLabel = 'Declined';
+                          } else {
+                            statusColor = Colors.deepPurple;
+                            statusIcon = Icons.hourglass_top_rounded;
+                            statusLabel = 'Pending';
+                          }
                           return Container(
                             margin: const EdgeInsets.only(bottom: 10),
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
-                              color: Colors.deepPurple.withValues(alpha: 0.07),
+                              color: statusColor.withValues(alpha: 0.07),
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.3)),
+                              border: Border.all(color: statusColor.withValues(alpha: 0.3)),
                             ),
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Row(children: [
-                                Container(
-                                  width: 40, height: 40,
-                                  decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]), shape: BoxShape.circle),
-                                  child: Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
+                            child: Row(children: [
+                              Container(
+                                width: 40, height: 40,
+                                decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]), shape: BoxShape.circle),
+                                child: Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(patientName, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                                Text(
+                                  status == 'accepted'
+                                      ? 'Granted edit access to medications'
+                                      : status == 'declined'
+                                          ? 'Request was declined'
+                                          : 'Waiting for patient to respond',
+                                  style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary),
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(patientName, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
-                                  Text('Requesting edit access to their medications', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
-                                ])),
-                              ]),
-                              const SizedBox(height: 12),
-                              Row(children: [
-                                Expanded(child: OutlinedButton(
-                                  onPressed: () => _respondToRequest(req, false),
-                                  style: OutlinedButton.styleFrom(foregroundColor: tp.textSecondary, side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)), padding: const EdgeInsets.symmetric(vertical: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                                  child: Text('Decline', style: TextStyle(fontSize: tp.fs(13))),
-                                )),
-                                const SizedBox(width: 10),
-                                Expanded(child: ElevatedButton(
-                                  onPressed: () => _respondToRequest(req, true),
-                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 10), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
-                                  child: Text('Accept', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold)),
-                                )),
+                              ])),
+                              const SizedBox(width: 8),
+                              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Icon(statusIcon, size: 12, color: statusColor),
+                                    const SizedBox(width: 4),
+                                    Text(statusLabel, style: TextStyle(fontSize: tp.fs(10), color: statusColor, fontWeight: FontWeight.w700)),
+                                  ]),
+                                ),
+                                if (status == 'pending') ...[
+                                  const SizedBox(height: 6),
+                                  GestureDetector(
+                                    onTap: () => _cancelEditRequest(req),
+                                    child: Text('Cancel', style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary, decoration: TextDecoration.underline)),
+                                  ),
+                                ],
                               ]),
                             ]),
                           );
