@@ -388,14 +388,19 @@ class Medicine {
   String notes;
   String type;
   String category;
-  bool isDone; // true = done, false = undone (was isActive)
-  String completedAt; // ISO timestamp when marked done, '' if undone
-  String userEmail; // Owner of this medicine
-  bool isTakenFromDevice; // Hardware/prototype sync flag
+  bool isDone;
+  String completedAt;
+  String userEmail;
+  bool isTakenFromDevice;
   Color color;
   IconData icon;
-  String imageUrl; // Supabase Storage public URL
-  int pillCount; // Number of pills in the pill box (0 = not tracked)
+  String imageUrl;
+  int pillCount;
+  // Interval scheduling fields
+  // intervalType: 'specific' | 'every_x_hours' | 'meal'
+  String intervalType;
+  int intervalHours;      // used when intervalType == 'every_x_hours'
+  String mealTiming;      // 'before' | 'after' | 'with' — used when intervalType == 'meal'
 
   static const int lowStockThreshold = 5;
 
@@ -418,11 +423,13 @@ class Medicine {
     required this.icon,
     this.imageUrl = '',
     this.pillCount = 0,
+    this.intervalType = 'specific',
+    this.intervalHours = 8,
+    this.mealTiming = 'before',
   });
 
   bool get isLowStock => pillCount > 0 && pillCount <= lowStockThreshold;
 
-  // Keep isActive as alias so existing code compiles
   bool get isActive => !isDone;
   set isActive(bool v) => isDone = !v;
 
@@ -445,6 +452,9 @@ class Medicine {
     'pill_count': pillCount,
     'color': color.value.toInt(),
     'icon_codepoint': icon.codePoint,
+    'interval_type': intervalType,
+    'interval_hours': intervalHours,
+    'meal_timing': mealTiming,
   };
 }
 
@@ -568,6 +578,9 @@ Future<List<Medicine>> fetchMedicines([String? userEmail]) async {
       pillCount: m['pill_count'] ?? 0,
       color: color,
       icon: icon,
+      intervalType: m['interval_type'] ?? 'specific',
+      intervalHours: m['interval_hours'] ?? 8,
+      mealTiming: m['meal_timing'] ?? 'before',
     );
   }).toList();
 }
@@ -5645,11 +5658,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                   sRow(
                     icon: Icons.snooze_rounded,
-                    label: 'Reminder Settings',
-                    subtitle: 'Snooze, auto-snooze, repeat',
+                    label: 'Reminder Intervals',
+                    subtitle: 'Schedule, interval type, meal timing',
                     iconBg: Colors.orange.withValues(alpha: 0.10),
                     iconColor: Colors.orange,
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderSettingsScreen())).then((_) => setState(() {})),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderIntervalsScreen())).then((_) => setState(() {})),
                   ),
                   sRow(
                     icon: Icons.palette_rounded,
@@ -8126,7 +8139,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               child: Column(children: [
                 sRow(icon: Icons.notifications_active_rounded, label: 'Notification Settings', subtitle: 'Reminders, missed dose alerts, sound, volume', iconBg: Colors.blueAccent.withValues(alpha: 0.10), iconColor: Colors.blueAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationSettingsScreen())).then((_) => setState(() {}))),
-                sRow(icon: Icons.snooze_rounded, label: 'Reminder Settings', subtitle: 'Snooze, auto-snooze, repeat', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderSettingsScreen())).then((_) => setState(() {}))),
+                sRow(icon: Icons.snooze_rounded, label: 'Reminder Intervals', subtitle: 'Schedule, interval type, meal timing', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderIntervalsScreen())).then((_) => setState(() {}))),
                 sRow(icon: Icons.palette_rounded, label: 'Personalization', subtitle: 'Theme, font size', iconBg: Colors.purple.withValues(alpha: 0.10), iconColor: Colors.purple, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PersonalizationScreen())).then((_) => setState(() {}))),
                 sRow(icon: Icons.security_rounded, label: 'Privacy and Security', subtitle: 'Password, app lock, privacy policy', iconBg: Colors.redAccent.withValues(alpha: 0.10), iconColor: Colors.redAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySecurityScreen())).then((_) => setState(() {}))),
                 sRow(icon: Icons.help_outline_rounded, label: 'Help and Support', subtitle: 'Help center, contact, FAQ', iconBg: Colors.teal.withValues(alpha: 0.10), iconColor: Colors.teal, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpSupportScreen()))),
@@ -8462,31 +8475,96 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
   }
 }
 
-// -- 2. REMINDER SETTINGS -------------------------------------
-class ReminderSettingsScreen extends StatefulWidget {
-  const ReminderSettingsScreen({super.key});
+// -- 2. REMINDER INTERVALS ------------------------------------
+class ReminderIntervalsScreen extends StatefulWidget {
+  const ReminderIntervalsScreen({super.key});
   @override
-  State<ReminderSettingsScreen> createState() => _ReminderSettingsScreenState();
+  State<ReminderIntervalsScreen> createState() => _ReminderIntervalsScreenState();
 }
 
-class _ReminderSettingsScreenState extends State<ReminderSettingsScreen> {
+class _ReminderIntervalsScreenState extends State<ReminderIntervalsScreen> {
   late final VoidCallback _listener;
+
   @override
   void initState() {
     super.initState();
     _listener = () { if (mounted) setState(() {}); };
     themeProvider.addListener(_listener);
   }
+
   @override
-  void dispose() { themeProvider.removeListener(_listener); super.dispose(); }
+  void dispose() {
+    themeProvider.removeListener(_listener);
+    super.dispose();
+  }
+
+  Future<void> _saveInterval(Medicine med) async {
+    try {
+      await supabase.from('medicines').update({
+        'interval_type':  med.intervalType,
+        'interval_hours': med.intervalHours,
+        'meal_timing':    med.mealTiming,
+        'time':           med.time,
+      }).eq('id', med.id);
+      MedicineStore.update(med);
+    } catch (e) {
+      debugPrint('Failed to save interval: $e');
+    }
+  }
+
+  void _openIntervalEditor(BuildContext context, Medicine med) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _IntervalEditorSheet(
+        med: med,
+        onSaved: (updated) async {
+          setState(() {});
+          await _saveInterval(updated);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Row(children: [
+                const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+                const SizedBox(width: 10),
+                Text('${updated.name} interval saved'),
+              ]),
+              backgroundColor: Colors.green,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              duration: const Duration(seconds: 2),
+            ));
+          }
+        },
+      ),
+    );
+  }
+
+  String _intervalSummary(Medicine med) {
+    switch (med.intervalType) {
+      case 'every_x_hours':
+        return 'Every ${med.intervalHours}h â€” next at ${med.time}';
+      case 'meal':
+        final timing = med.mealTiming == 'before' ? 'Before meal'
+            : med.mealTiming == 'after' ? 'After meal' : 'With meal';
+        return '$timing â€” ${med.time}';
+      default:
+        return 'Specific time â€” ${med.time}';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
+    final activeMeds = MedicineStore.medicines.where((m) => m.isActive).toList()
+      ..sort((a, b) => a.time.compareTo(b.time));
     const snoozeValues = [0, 1, 3, 5, 10];
+
     return _SettingsSubScreen(
-      title: 'Reminder Settings',
+      title: 'Reminder Intervals',
       children: [
+        Text('GENERAL BEHAVIOUR', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
         _sSubCard(tp, [
           _sSubRow(tp,
             icon: Icons.replay_rounded,
@@ -8531,114 +8609,327 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen> {
         _sSubCard(tp, [
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Max snoozes', style: TextStyle(fontSize: tp.fs(14), color: tp.textPrimary, fontWeight: FontWeight.w500)),
-                    Text('${tp.snoozeCount}x', style: TextStyle(fontSize: tp.fs(16), color: Colors.orange, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-                Slider(
-                  value: tp.snoozeCount.toDouble(),
-                  min: 0, max: 10, divisions: 10,
-                  activeColor: Colors.orange,
-                  inactiveColor: tp.isDark ? Colors.white.withValues(alpha: 0.15) : Colors.grey.withValues(alpha: 0.25),
-                  onChanged: (v) { tp.update(() => tp.snoozeCount = v.round()); setState(() {}); },
-                ),
-              ],
-            ),
+            child: Column(children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Max snoozes', style: TextStyle(fontSize: tp.fs(14), color: tp.textPrimary, fontWeight: FontWeight.w500)),
+                  Text('${tp.snoozeCount}x', style: TextStyle(fontSize: tp.fs(16), color: Colors.orange, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              Slider(
+                value: tp.snoozeCount.toDouble(),
+                min: 0, max: 10, divisions: 10,
+                activeColor: Colors.orange,
+                inactiveColor: tp.isDark ? Colors.white.withValues(alpha: 0.15) : Colors.grey.withValues(alpha: 0.25),
+                onChanged: (v) { tp.update(() => tp.snoozeCount = v.round()); setState(() {}); },
+              ),
+            ]),
           ),
         ]),
-
         const SizedBox(height: 24),
         Text('MEDICATION SCHEDULE VIEW', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
-        const SizedBox(height: 10),
-        Builder(builder: (ctx) {
-          final activeMeds = MedicineStore.medicines.where((m) => m.isActive).toList();
-          if (activeMeds.isEmpty) return _sSubCard(tp, [_sSubRow(tp, icon: Icons.medication_rounded, label: 'No active medicines', showDivider: false)]);
-          return _sSubCard(tp, activeMeds.asMap().entries.map((e) => _sSubRow(tp,
-            icon: Icons.medication_rounded,
-            label: e.value.name,
-            subtitle: 'Interval type settings',
-            iconBg: e.value.color.withValues(alpha: 0.12),
-            iconColor: e.value.color,
-            showDivider: e.key < activeMeds.length - 1,
-          )).toList());
-        }),
-
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('All active medicines with their assigned time slots. Tap to edit interval type.', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+        ),
+        activeMeds.isEmpty
+            ? _sSubCard(tp, [
+                _sSubRow(tp,
+                  icon: Icons.medication_outlined,
+                  label: 'No active medicines',
+                  subtitle: 'Add medicines in the My Medicines tab',
+                  showDivider: false,
+                ),
+              ])
+            : _sSubCard(tp, activeMeds.asMap().entries.map((e) {
+                final med = e.value;
+                final typeIcon = med.intervalType == 'every_x_hours'
+                    ? Icons.repeat_rounded
+                    : med.intervalType == 'meal'
+                        ? Icons.restaurant_rounded
+                        : Icons.schedule_rounded;
+                final typeColor = med.intervalType == 'every_x_hours'
+                    ? Colors.cyan
+                    : med.intervalType == 'meal'
+                        ? Colors.orange
+                        : Colors.deepPurple;
+                return _sSubRow(tp,
+                  icon: typeIcon,
+                  label: med.name,
+                  subtitle: _intervalSummary(med),
+                  iconBg: typeColor.withValues(alpha: 0.12),
+                  iconColor: typeColor,
+                  trailing: Icon(Icons.edit_rounded, color: tp.textSecondary, size: 16),
+                  onTap: () => _openIntervalEditor(context, med),
+                  showDivider: e.key < activeMeds.length - 1,
+                );
+              }).toList()),
         const SizedBox(height: 24),
-        Text('INTERVAL TYPE', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
-        const SizedBox(height: 10),
+        Text('SET INTERVAL TYPE', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('Tap a medicine above to configure its interval. Options available:', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+        ),
         _sSubCard(tp, [
-          _sSubRow(tp, icon: Icons.repeat_rounded, label: 'Every X Hours', subtitle: 'e.g. every 8 hours', iconBg: Colors.cyan.withValues(alpha: 0.10), iconColor: Colors.cyan, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('Set interval per medicine in My Medicines tab'), behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), duration: const Duration(seconds: 2)))),
-          _sSubRow(tp, icon: Icons.schedule_rounded, label: 'Specific Times', subtitle: 'e.g. 8 AM, 3 PM, 6 PM', iconBg: Colors.deepPurple.withValues(alpha: 0.10), iconColor: Colors.deepPurple, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('Set specific times per medicine in My Medicines tab'), behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), duration: const Duration(seconds: 2)))),
-          _sSubRow(tp, icon: Icons.restaurant_rounded, label: 'Before / After Meals', subtitle: 'Link dose timing to meals', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, showDivider: false, trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('Set meal timing per medicine in My Medicines tab'), behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), duration: const Duration(seconds: 2)))),
-        ]),
-
-        const SizedBox(height: 24),
-        Text('MEDICATION SCHEDULE VIEW', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
-        const SizedBox(height: 10),
-        _sSubCard(tp, [
-          ...MedicineStore.medicines.where((m) => m.isActive).map((med) =>
-            _sSubRow(tp,
-              icon: Icons.medication_rounded,
-              label: med.name,
-              subtitle: '${med.time}  |  ${med.dosage}  |  ${med.type}',
-              iconBg: med.color.withValues(alpha: 0.12),
-              iconColor: med.color,
-              showDivider: med != MedicineStore.medicines.where((m) => m.isActive).last,
-            )
-          ),
-        ]),
-
-        const SizedBox(height: 24),
-        Text('INTERVAL TYPE', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
-        const SizedBox(height: 10),
-        _sSubCard(tp, [
-          _sSubRow(tp,
-            icon: Icons.repeat_rounded,
-            label: 'Every X Hours',
-            subtitle: 'e.g. every 8 hours',
-            iconBg: Colors.cyan.withValues(alpha: 0.10),
-            iconColor: Colors.cyan,
-            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
-            onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: const Text('Set interval per medicine in My Medicines tab'),
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              duration: const Duration(seconds: 2))),
-          ),
           _sSubRow(tp,
             icon: Icons.schedule_rounded,
             label: 'Specific Times',
-            subtitle: 'e.g. 8 AM, 3 PM, 6 PM',
+            subtitle: 'Set exact times e.g. 8:00 AM, 3:00 PM, 6:00 PM',
             iconBg: Colors.deepPurple.withValues(alpha: 0.10),
             iconColor: Colors.deepPurple,
-            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
-            onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: const Text('Set specific times per medicine in My Medicines tab'),
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              duration: const Duration(seconds: 2))),
+          ),
+          _sSubRow(tp,
+            icon: Icons.repeat_rounded,
+            label: 'Every X Hours',
+            subtitle: 'Repeat every 4, 6, 8, 12, or 24 hours',
+            iconBg: Colors.cyan.withValues(alpha: 0.10),
+            iconColor: Colors.cyan,
           ),
           _sSubRow(tp,
             icon: Icons.restaurant_rounded,
-            label: 'Before / After Meals',
-            subtitle: 'Link dose timing to meals',
+            label: 'Before / After / With Meals',
+            subtitle: 'Link dose timing to breakfast, lunch, or dinner',
             iconBg: Colors.orange.withValues(alpha: 0.10),
             iconColor: Colors.orange,
-            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
             showDivider: false,
-            onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: const Text('Set meal timing per medicine in My Medicines tab'),
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              duration: const Duration(seconds: 2))),
           ),
         ]),
       ],
+    );
+  }
+}
+
+class _IntervalEditorSheet extends StatefulWidget {
+  final Medicine med;
+  final void Function(Medicine) onSaved;
+  const _IntervalEditorSheet({required this.med, required this.onSaved});
+  @override
+  State<_IntervalEditorSheet> createState() => _IntervalEditorSheetState();
+}
+
+class _IntervalEditorSheetState extends State<_IntervalEditorSheet> {
+  late String _intervalType;
+  late int _intervalHours;
+  late String _mealTiming;
+  late TimeOfDay _time;
+
+  static const _hourOptions = [4, 6, 8, 12, 24];
+
+  @override
+  void initState() {
+    super.initState();
+    _intervalType  = widget.med.intervalType;
+    _intervalHours = widget.med.intervalHours;
+    _mealTiming    = widget.med.mealTiming;
+    final parts = widget.med.time.trim().split(' ');
+    final hm = parts[0].split(':');
+    int h = int.tryParse(hm[0]) ?? 8;
+    final m = int.tryParse(hm.length > 1 ? hm[1] : '0') ?? 0;
+    if (parts.length > 1) {
+      if (parts[1].toUpperCase() == 'PM' && h != 12) h += 12;
+      if (parts[1].toUpperCase() == 'AM' && h == 12) h = 0;
+    }
+    _time = TimeOfDay(hour: h, minute: m);
+  }
+
+  String _formatTime(TimeOfDay t) {
+    final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    final m = t.minute.toString().padLeft(2, '0');
+    final period = t.period == DayPeriod.am ? 'AM' : 'PM';
+    return '$h:$m $period';
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(context: context, initialTime: _time);
+    if (picked != null) setState(() => _time = picked);
+  }
+
+  void _save() {
+    widget.med
+      ..intervalType  = _intervalType
+      ..intervalHours = _intervalHours
+      ..mealTiming    = _mealTiming
+      ..time          = _formatTime(_time);
+    Navigator.of(context).pop();
+    widget.onSaved(widget.med);
+  }
+
+  Widget _typeOption(ThemeProvider tp, String value, IconData icon, Color color, String label, String subtitle) {
+    final sel = _intervalType == value;
+    return GestureDetector(
+      onTap: () => setState(() => _intervalType = value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: sel ? color.withValues(alpha: 0.10) : tp.isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFE3EAF2),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: sel ? color.withValues(alpha: 0.4) : Colors.transparent),
+        ),
+        child: Row(children: [
+          Container(width: 36, height: 36,
+            decoration: BoxDecoration(color: color.withValues(alpha: sel ? 0.18 : 0.08), borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, color: color, size: 18)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: TextStyle(fontSize: tp.fs(14), fontWeight: sel ? FontWeight.w600 : FontWeight.w500, color: sel ? color : tp.textPrimary)),
+            Text(subtitle, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+          ])),
+          if (sel) Icon(Icons.check_circle_rounded, color: color, size: 20),
+        ]),
+      ),
+    );
+  }
+
+  Widget _timePicker(ThemeProvider tp, Color color) => GestureDetector(
+    onTap: _pickTime,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: tp.isDark ? Colors.white.withValues(alpha: 0.06) : color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(children: [
+        Icon(Icons.access_time_rounded, color: color, size: 20),
+        const SizedBox(width: 12),
+        Text(_formatTime(_time), style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: color)),
+        const Spacer(),
+        Icon(Icons.edit_rounded, color: tp.textSecondary, size: 16),
+      ]),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return Container(
+      decoration: BoxDecoration(
+        color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(child: Container(width: 40, height: 4,
+              decoration: BoxDecoration(color: tp.textSecondary.withValues(alpha: 0.3), borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 18),
+            Row(children: [
+              Container(width: 36, height: 36,
+                decoration: BoxDecoration(color: widget.med.color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
+                child: Icon(widget.med.icon, color: widget.med.color, size: 18)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(widget.med.name, style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                Text(widget.med.dosage, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+              ])),
+            ]),
+            const SizedBox(height: 24),
+            Text('INTERVAL TYPE', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+            const SizedBox(height: 10),
+            _typeOption(tp, 'specific',      Icons.schedule_rounded,   Colors.deepPurple, 'Specific Time',  'Set an exact time for this dose'),
+            const SizedBox(height: 8),
+            _typeOption(tp, 'every_x_hours', Icons.repeat_rounded,     Colors.cyan,       'Every X Hours',  'Repeat at a fixed interval'),
+            const SizedBox(height: 8),
+            _typeOption(tp, 'meal',          Icons.restaurant_rounded, Colors.orange,     'Meal-Based',     'Relative to breakfast, lunch, or dinner'),
+            const SizedBox(height: 20),
+
+            if (_intervalType == 'specific') ...[
+              Text('TIME', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+              const SizedBox(height: 10),
+              _timePicker(tp, Colors.deepPurple),
+            ],
+
+            if (_intervalType == 'every_x_hours') ...[
+              Text('REPEAT EVERY', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: _hourOptions.map((h) {
+                  final sel = _intervalHours == h;
+                  return GestureDetector(
+                    onTap: () => setState(() => _intervalHours = h),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      width: 52, height: 52,
+                      decoration: BoxDecoration(
+                        color: sel ? Colors.cyan : tp.isDark ? Colors.white.withValues(alpha: 0.06) : Colors.cyan.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: sel ? Colors.cyan : Colors.cyan.withValues(alpha: 0.25)),
+                      ),
+                      child: Center(child: Text('${h}h', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold, color: sel ? Colors.white : Colors.cyan))),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 14),
+              Text('STARTING AT', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+              const SizedBox(height: 10),
+              _timePicker(tp, Colors.cyan),
+            ],
+
+            if (_intervalType == 'meal') ...[
+              Text('MEAL TIMING', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+              const SizedBox(height: 10),
+              Row(children: [
+                _mealChip(tp, 'before', 'Before', Icons.arrow_back_rounded),
+                const SizedBox(width: 8),
+                _mealChip(tp, 'with',   'With',   Icons.restaurant_rounded),
+                const SizedBox(width: 8),
+                _mealChip(tp, 'after',  'After',  Icons.arrow_forward_rounded),
+              ]),
+              const SizedBox(height: 14),
+              Text('DOSE TIME', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+              const SizedBox(height: 10),
+              _timePicker(tp, Colors.orange),
+            ],
+
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0288D1),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: _save,
+                child: Text('Save Interval', style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mealChip(ThemeProvider tp, String value, String label, IconData icon) {
+    final sel = _mealTiming == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _mealTiming = value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: sel ? Colors.orange : tp.isDark ? Colors.white.withValues(alpha: 0.06) : Colors.orange.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: sel ? Colors.orange : Colors.orange.withValues(alpha: 0.25)),
+          ),
+          child: Column(children: [
+            Icon(icon, color: sel ? Colors.white : Colors.orange, size: 20),
+            const SizedBox(height: 4),
+            Text(label, style: TextStyle(fontSize: tp.fs(10), fontWeight: FontWeight.w600, color: sel ? Colors.white : Colors.orange)),
+          ]),
+        ),
+      ),
     );
   }
 }
