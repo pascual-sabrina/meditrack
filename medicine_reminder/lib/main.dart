@@ -3542,7 +3542,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ];
 
     return Scaffold(
-      body: Stack(children: [_buildBackground(), pages[selectedIndex]]),
+      backgroundColor: Colors.transparent,
+      extendBody: true,
+      body: Stack(children: [Positioned.fill(child: _buildBackground()), pages[selectedIndex]]),
       bottomNavigationBar: _buildPillNavBar(tp, isGuardianOrFamily),
     );
   }
@@ -3565,7 +3567,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ];
 
     return Container(
-      color: tp.bottomNavBg,
+      color: Colors.transparent,
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
       child: Container(
         height: 62,
