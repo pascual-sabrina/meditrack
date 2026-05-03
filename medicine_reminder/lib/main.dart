@@ -1,4 +1,4 @@
-﻿import 'dart:typed_data';
+import 'dart:typed_data';
 import 'dart:ui';
 import 'dart:math';
 import 'dart:async';
@@ -404,7 +404,7 @@ class Medicine {
   // intervalType: 'specific' | 'every_x_hours' | 'meal'
   String intervalType;
   int intervalHours;      // used when intervalType == 'every_x_hours'
-  String mealTiming;      // 'before' | 'after' | 'with' — used when intervalType == 'meal'
+  String mealTiming;      // 'before' | 'after' | 'with' � used when intervalType == 'meal'
 
   static const int lowStockThreshold = 5;
 
@@ -710,7 +710,7 @@ class _MyAppState extends State<MyApp> {
 
 
 // =============================================================================
-// APP LOCK — standalone functions + wrapper widget
+// APP LOCK � standalone functions + wrapper widget
 // =============================================================================
 
 /// Shows the App Lock setup sheet from any context (e.g. PrivacySecurityScreen).
@@ -798,29 +798,104 @@ void _showAppLockSheetStandalone(BuildContext context) {
                 style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
             onPressed: () async {
               final localAuth = LocalAuthentication();
+
+              // 1. Check device supports biometrics at all
               bool canCheck = false;
               try { canCheck = await localAuth.canCheckBiometrics || await localAuth.isDeviceSupported(); }
               catch (_) { canCheck = false; }
+
               if (!canCheck) {
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: const Text('Biometric authentication is not available on this device.'),
+                  content: const Text('This device does not support biometric authentication.'),
                   backgroundColor: Colors.redAccent,
                   behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ));
                 return;
               }
+
+              // 2. Check if any fingerprints are actually enrolled
+              List<BiometricType> enrolled = [];
+              try { enrolled = await localAuth.getAvailableBiometrics(); }
+              catch (_) {}
+
+              if (enrolled.isEmpty) {
+                // No fingerprint enrolled � guide user to device Settings
+                showDialog(
+                  context: context,
+                  builder: (_) => AlertDialog(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+                    title: Row(children: [
+                      const Icon(Icons.fingerprint_rounded, color: Colors.orange, size: 24),
+                      const SizedBox(width: 10),
+                      Text('No Fingerprint Enrolled',
+                        style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                    ]),
+                    content: Text(
+                      'You haven\'t set up a fingerprint on this device yet.\n\nGo to your device Settings ? Security ? Fingerprint and add at least one fingerprint, then come back to enable this feature.',
+                      style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: Text('Cancel', style: TextStyle(color: tp.textSecondary)),
+                      ),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.teal, foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          Navigator.pop(context);
+                          // Open device security settings
+                          await launchUrl(Uri.parse('android.settings.SECURITY_SETTINGS'))
+                              .catchError((_) async =>
+                                  launchUrl(Uri.parse('android.settings.SETTINGS')));
+                        },
+                        child: const Text('Open Settings'),
+                      ),
+                    ],
+                  ),
+                );
+                return;
+              }
+
+              // 3. Do a test scan to confirm the fingerprint works before enabling
+              bool verified = false;
+              try {
+                verified = await localAuth.authenticate(
+                  localizedReason: 'Scan your fingerprint to enable app lock',
+                  options: const AuthenticationOptions(biometricOnly: false),
+                );
+              } catch (e) {
+                final msg = e.toString();
+                String friendly = 'Could not verify fingerprint. Try again.';
+                if (msg.contains('NotEnrolled') || msg.contains('notEnrolled')) {
+                  friendly = 'No fingerprint enrolled. Please add one in device Settings first.';
+                } else if (msg.contains('LockedOut') || msg.contains('lockedOut')) {
+                  friendly = 'Too many failed attempts. Please try again later.';
+                }
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(friendly),
+                  backgroundColor: Colors.redAccent, behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ));
+                return;
+              }
+
+              if (!verified) return; // user cancelled � do nothing
+
+              // 4. Scan passed � enable fingerprint lock
               tp.update(() {
                 tp.appLockMode = 3;
                 tp.appLockPin = '';
               });
-              // Pop the sheet first, then notify parent — avoids setState-after-dispose
-              // because parentSetSheet belongs to a StatefulBuilder that closes with the sheet
               Navigator.of(sheetCtx).pop();
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 try { parentSetSheet(() {}); } catch (_) {}
               });
-              ScaffoldMessenger.of(context).showSnackBar(
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Row(children: [
                     const Icon(Icons.fingerprint_rounded, color: Colors.white, size: 18),
@@ -1077,9 +1152,9 @@ void _showAppLockSheetStandalone(BuildContext context) {
 }
 
 // =============================================================================
-// APP LOCK WRAPPER — lifecycle observer that shows lock screen on resume
+// APP LOCK WRAPPER � lifecycle observer that shows lock screen on resume
 // =============================================================================
-// PIN SETUP SHEET — proper StatefulWidget so TextField keeps focus across steps
+// PIN SETUP SHEET � proper StatefulWidget so TextField keeps focus across steps
 // =============================================================================
 
 class _PinSetupSheet extends StatefulWidget {
@@ -1277,7 +1352,7 @@ class _PinSetupSheetState extends State<_PinSetupSheet> {
                 style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent)),
             const SizedBox(height: 10),
           ],
-          // Single TextField — controller swaps but focus node stays constant
+          // Single TextField � controller swaps but focus node stays constant
           TextField(
             controller: activeCtrl,
             focusNode: _focusNode,
@@ -1293,7 +1368,7 @@ class _PinSetupSheetState extends State<_PinSetupSheet> {
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
                   borderSide: BorderSide.none),
-              hintText: List.generate(_pinLength, (_) => '•').join('  '),
+              hintText: List.generate(_pinLength, (_) => '�').join('  '),
               hintStyle: TextStyle(color: tp.textSecondary, fontSize: tp.fs(18)),
             ),
             style: TextStyle(
@@ -1327,7 +1402,7 @@ class _PinSetupSheetState extends State<_PinSetupSheet> {
 }
 
 // =============================================================================
-// APP LOCK WRAPPER — lifecycle observer that shows lock screen on resume
+// APP LOCK WRAPPER � lifecycle observer that shows lock screen on resume
 // =============================================================================
 
 class AppLockWrapper extends StatefulWidget {
@@ -1400,7 +1475,7 @@ class _AppLockWrapperState extends State<AppLockWrapper> with WidgetsBindingObse
 }
 
 // =============================================================================
-// APP LOCK SCREEN — PIN or biometric unlock UI
+// APP LOCK SCREEN � PIN or biometric unlock UI
 // =============================================================================
 
 class AppLockScreen extends StatefulWidget {
@@ -1473,8 +1548,8 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
       final ok = await _localAuth.authenticate(
         localizedReason: 'Authenticate to unlock MediTrack',
         options: const AuthenticationOptions(
-          biometricOnly: false,
-          stickyAuth: false, // false prevents hanging on some Android devices
+          biometricOnly: false, // false = allows device PIN/pattern as fallback
+          stickyAuth: false,
         ),
       );
       widget.onBiometricPromptStateChanged?.call(false);
@@ -1635,7 +1710,7 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      _biometricInProgress ? 'Authenticating…' : 'Tap to authenticate',
+                      _biometricInProgress ? 'Authenticating�' : 'Tap to authenticate',
                       style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary),
                     ),
                     if (_errorMsg != null) ...[
@@ -1779,22 +1854,66 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
                     ),
                   ],
 
-                  // Biometric fallback
-                  if (_isBiometric && themeProvider.appLockPin.isNotEmpty) ...[
+                  // Biometric fallback � always show when in fingerprint mode
+                  // so the user is never fully locked out
+                  if (_isBiometric) ...[
                     const SizedBox(height: 24),
-                    TextButton.icon(
-                      onPressed: () => showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (_) => _PinFallbackSheet(
-                          pinLength: themeProvider.appLockPin.length,
-                          onUnlocked: widget.onUnlocked,
+                    if (themeProvider.appLockPin.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: () => showModalBottomSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (_) => _PinFallbackSheet(
+                            pinLength: themeProvider.appLockPin.length,
+                            onUnlocked: widget.onUnlocked,
+                          ),
                         ),
+                        icon: Icon(Icons.pin_outlined, color: tp.textSecondary, size: 18),
+                        label: Text('Use PIN instead',
+                            style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
                       ),
-                      icon: Icon(Icons.pin_outlined, color: tp.textSecondary, size: 18),
-                      label: Text('Use PIN instead',
-                          style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                    // Emergency: disable lock if biometrics completely fail
+                    TextButton.icon(
+                      onPressed: () {
+                        showDialog(
+                          context: context,
+                          builder: (_) => AlertDialog(
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                            backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+                            title: Text('Disable App Lock?',
+                              style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                            content: Text(
+                              'If your fingerprint is not working, you can disable the app lock to regain access. You can re-enable it in Settings.',
+                              style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(context),
+                                child: Text('Cancel', style: TextStyle(color: tp.textSecondary)),
+                              ),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.redAccent, foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                                onPressed: () {
+                                  Navigator.pop(context);
+                                  themeProvider.update(() {
+                                    themeProvider.appLockMode = 0;
+                                    themeProvider.appLockPin = '';
+                                  });
+                                  widget.onUnlocked();
+                                },
+                                child: const Text('Disable & Enter'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                      icon: Icon(Icons.lock_open_rounded, color: tp.textSecondary.withValues(alpha: 0.6), size: 16),
+                      label: Text('Can\'t use fingerprint?',
+                          style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary.withValues(alpha: 0.6))),
                     ),
                   ],
                 ],
@@ -1935,7 +2054,7 @@ class _PinFallbackSheetState extends State<_PinFallbackSheet> {
                 filled: true,
                 fillColor: tp.inputFill,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                hintText: List.generate(widget.pinLength, (_) => '•').join('  '),
+                hintText: List.generate(widget.pinLength, (_) => '�').join('  '),
                 hintStyle: TextStyle(color: tp.textSecondary, fontSize: tp.fs(18)),
               ),
               style: TextStyle(color: tp.textPrimary, letterSpacing: 8, fontSize: tp.fs(20)),
@@ -3830,36 +3949,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   static const List<String> _messages = [
-    '🌟 Hope you have a wonderful day ahead!',
-    '😊 Stay healthy and keep smiling today.',
-    '💊 Remember to take your medicines on time!',
-    '🚀 You\'re doing amazing — keep it up!',
-    '🌿 Wishing you a day full of good health.',
-    '👣 Small steps every day lead to big changes.',
-    '💧 Stay hydrated and take care of yourself!',
-    '❤️ A healthy you is a happy you.',
-    '✨ Today is a great day to feel your best!',
-    '🌈 Sending you positive vibes today!',
-    '🏠 Take care of your body — it is your home.',
-    '🕐 One day at a time — you\'ve got this!',
-    '🌱 Your health journey matters. Keep going!',
-    '🏆 Every dose on time is a win.',
-    '🧘 Breathe deep, stay calm, have a great day.',
-    '⭐ Make today count — you deserve the best!',
-    '💎 Good health is the greatest wealth.',
-    '💪 Believe in yourself — today is your day!',
-    '😄 Life\'s better when you\'re feeling well!',
-    '🔥 Stay consistent — your future self will thank you.',
-    '🌟 You\'re stronger than you think. Keep shining!',
-    '🎉 Enjoy today to the fullest — you deserve it.',
-    '🩺 Your wellness is our priority. Have a great day!',
-    '😴 Don\'t forget: rest is part of healing too.',
-    '🌅 Great days start with healthy habits!',
-    '🤝 We\'re rooting for you every step of the way.',
-    '💚 Cherish your health — it is your greatest asset.',
-    '📈 A little progress each day adds up to big results.',
-    '➡️ Keep going — every step forward counts!',
-    '🥂 Here\'s to a happy, healthy day ahead!',
+    '?? Hope you have a wonderful day ahead!',
+    '?? Stay healthy and keep smiling today.',
+    '?? Remember to take your medicines on time!',
+    '?? You\'re doing amazing � keep it up!',
+    '?? Wishing you a day full of good health.',
+    '?? Small steps every day lead to big changes.',
+    '?? Stay hydrated and take care of yourself!',
+    '?? A healthy you is a happy you.',
+    '? Today is a great day to feel your best!',
+    '?? Sending you positive vibes today!',
+    '?? Take care of your body � it is your home.',
+    '?? One day at a time � you\'ve got this!',
+    '?? Your health journey matters. Keep going!',
+    '?? Every dose on time is a win.',
+    '?? Breathe deep, stay calm, have a great day.',
+    '? Make today count � you deserve the best!',
+    '?? Good health is the greatest wealth.',
+    '?? Believe in yourself � today is your day!',
+    '?? Life\'s better when you\'re feeling well!',
+    '?? Stay consistent � your future self will thank you.',
+    '?? You\'re stronger than you think. Keep shining!',
+    '?? Enjoy today to the fullest � you deserve it.',
+    '?? Your wellness is our priority. Have a great day!',
+    '?? Don\'t forget: rest is part of healing too.',
+    '?? Great days start with healthy habits!',
+    '?? We\'re rooting for you every step of the way.',
+    '?? Cherish your health � it is your greatest asset.',
+    '?? A little progress each day adds up to big results.',
+    '?? Keep going � every step forward counts!',
+    '?? Here\'s to a happy, healthy day ahead!',
   ];
 
   String _dailyMessage(String name) {
@@ -4437,7 +4556,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     ),
                                   ],
                                 )
-                              // Medicines exist but none taken yet — new account
+                              // Medicines exist but none taken yet � new account
                               // or data was reset
                               : Row(
                                   children: [
@@ -5571,7 +5690,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (me == null) return;
 
     final shareLink = 'meditrack://connect?patient=${Uri.encodeComponent(me.email)}';
-    final shareText = 'Connect with me on MediTrack to monitor my medications.\n\nPaste this link in the MediTrack app (Guardian tab → Connect via Link):\n$shareLink\n\nOr enter my email manually: ${me.email}';
+    final shareText = 'Connect with me on MediTrack to monitor my medications.\n\nPaste this link in the MediTrack app (Guardian tab ? Connect via Link):\n$shareLink\n\nOr enter my email manually: ${me.email}';
 
     showModalBottomSheet(
       context: context,
@@ -6699,6 +6818,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               onPressed: () async {
                 final localAuth = LocalAuthentication();
+
+                // 1. Check device supports biometrics
                 bool canCheck = false;
                 try {
                   canCheck = await localAuth.canCheckBiometrics ||
@@ -6706,11 +6827,83 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 } catch (_) {}
                 if (!canCheck) {
                   if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Biometric authentication is not available on this device.'),
+                    content: Text('This device does not support biometric authentication.'),
                     backgroundColor: Colors.redAccent, behavior: SnackBarBehavior.floating,
                   ));
                   return;
                 }
+
+                // 2. Check if fingerprints are enrolled
+                List<BiometricType> enrolled = [];
+                try { enrolled = await localAuth.getAvailableBiometrics(); }
+                catch (_) {}
+
+                if (enrolled.isEmpty) {
+                  if (context.mounted) showDialog(
+                    context: context,
+                    builder: (_) => AlertDialog(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+                      title: Row(children: [
+                        const Icon(Icons.fingerprint_rounded, color: Colors.orange, size: 24),
+                        const SizedBox(width: 10),
+                        Text('No Fingerprint Enrolled',
+                          style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                      ]),
+                      content: Text(
+                        'You haven\'t set up a fingerprint on this device yet.\n\nGo to device Settings ? Security ? Fingerprint and add at least one fingerprint, then come back to enable this feature.',
+                        style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: Text('Cancel', style: TextStyle(color: tp.textSecondary)),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.teal, foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () async {
+                            Navigator.pop(context);
+                            await launchUrl(Uri.parse('android.settings.SECURITY_SETTINGS'))
+                                .catchError((_) async =>
+                                    launchUrl(Uri.parse('android.settings.SETTINGS')));
+                          },
+                          child: const Text('Open Settings'),
+                        ),
+                      ],
+                    ),
+                  );
+                  return;
+                }
+
+                // 3. Test scan to confirm fingerprint works
+                bool verified = false;
+                try {
+                  verified = await localAuth.authenticate(
+                    localizedReason: 'Scan your fingerprint to enable app lock',
+                    options: const AuthenticationOptions(biometricOnly: false),
+                  );
+                } catch (e) {
+                  final msg = e.toString();
+                  String friendly = 'Could not verify fingerprint. Try again.';
+                  if (msg.contains('NotEnrolled') || msg.contains('notEnrolled')) {
+                    friendly = 'No fingerprint enrolled. Please add one in device Settings first.';
+                  } else if (msg.contains('LockedOut') || msg.contains('lockedOut')) {
+                    friendly = 'Too many failed attempts. Please try again later.';
+                  }
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(friendly),
+                    backgroundColor: Colors.redAccent, behavior: SnackBarBehavior.floating,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ));
+                  return;
+                }
+
+                if (!verified) return; // user cancelled
+
+                // 4. Enable fingerprint lock
                 tp.update(() {
                   tp.appLockMode = 3;
                   tp.appLockPin = '';
@@ -7477,7 +7670,7 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
     super.dispose();
   }
 
-  // ── validation state ──────────────────────────────────────────────────────
+  // -- validation state ------------------------------------------------------
   String? _nameError;
   String? _relError;
   String? _phoneError;
@@ -8479,7 +8672,7 @@ class _AccountManagementScreenState extends State<AccountManagementScreen> {
     return _SettingsSubScreen(
       title: 'Account Management',
       children: [
-        // ── CURRENT ACCOUNT CARD ────────────────────────────
+        // -- CURRENT ACCOUNT CARD ----------------------------
         GestureDetector(
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))
               .then((_) { _loadPhoto(); setState(() {}); }),
@@ -8528,7 +8721,7 @@ class _AccountManagementScreenState extends State<AccountManagementScreen> {
           ),
         ),
 
-        // ── ACCOUNT ACTIONS ─────────────────────────────────
+        // -- ACCOUNT ACTIONS ---------------------------------
         const SizedBox(height: 20),
         Text('ACCOUNT', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 10),
@@ -8576,7 +8769,7 @@ class _AccountManagementScreenState extends State<AccountManagementScreen> {
           ),
         ]),
 
-        // ── SESSION ─────────────────────────────────────────
+        // -- SESSION -----------------------------------------
         const SizedBox(height: 20),
         Text('SESSION', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 10),
@@ -8593,7 +8786,7 @@ class _AccountManagementScreenState extends State<AccountManagementScreen> {
           ),
         ]),
 
-        // ── DANGER ZONE ─────────────────────────────────────
+        // -- DANGER ZONE -------------------------------------
         const SizedBox(height: 20),
         Container(
           decoration: BoxDecoration(
@@ -8707,7 +8900,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     final email = user?.email ?? '';
     final name = user?.firstName ?? 'User';
     final subject = Uri.encodeComponent('MediTrack Medication Reminder');
-    final body = Uri.encodeComponent('Hi $name,\n\nThis is a test medication reminder from MediTrack.\n\nPlease remember to take your medicines on time.\n\n— MediTrack');
+    final body = Uri.encodeComponent('Hi $name,\n\nThis is a test medication reminder from MediTrack.\n\nPlease remember to take your medicines on time.\n\n� MediTrack');
     if (email.isNotEmpty) {
       final uri = Uri.parse('mailto:$email?subject=$subject&body=$body');
       try {
@@ -8729,7 +8922,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
       title: 'Notification Settings',
       children: [
 
-        // ── MEDICATION REMINDER ALERTS ──────────────────────
+        // -- MEDICATION REMINDER ALERTS ----------------------
         Text('MEDICATION REMINDER ALERTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 10),
         _sSubCard(tp, [
@@ -8760,7 +8953,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           ),
         ]),
 
-        // ── NOTIFICATION VOLUME ─────────────────────────────
+        // -- NOTIFICATION VOLUME -----------------------------
         const SizedBox(height: 24),
         Text('NOTIFICATION VOLUME', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 10),
@@ -8830,7 +9023,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           ),
         ),
 
-        // ── ALERT SOUND SELECTION ───────────────────────────
+        // -- ALERT SOUND SELECTION ---------------------------
         const SizedBox(height: 24),
         Text('ALERT SOUND SELECTION', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 4),
@@ -8860,7 +9053,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           ),
         ]),
 
-        // ── NOTIFICATION METHODS ────────────────────────────
+        // -- NOTIFICATION METHODS ----------------------------
         const SizedBox(height: 24),
         Text('NOTIFICATION METHODS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 4),
@@ -8872,7 +9065,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           _sSubRow(tp,
             icon: Icons.notifications_rounded,
             label: 'Push Notification',
-            subtitle: tp.pushEnabled ? 'Active — device alerts enabled' : 'Disabled — tap to enable',
+            subtitle: tp.pushEnabled ? 'Active � device alerts enabled' : 'Disabled � tap to enable',
             iconBg: Colors.blueAccent.withValues(alpha: 0.10),
             iconColor: Colors.blueAccent,
             trailing: _sSubToggle(tp.pushEnabled, (v) { tp.update(() => tp.pushEnabled = v); setState(() {}); }),
@@ -8880,7 +9073,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           _sSubRow(tp,
             icon: Icons.sms_rounded,
             label: 'SMS',
-            subtitle: tp.smsEnabled ? 'Tap Send to open your SMS app' : 'Off — enable to send SMS alerts',
+            subtitle: tp.smsEnabled ? 'Tap Send to open your SMS app' : 'Off � enable to send SMS alerts',
             iconBg: Colors.green.withValues(alpha: 0.10),
             iconColor: Colors.green,
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -8903,7 +9096,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           _sSubRow(tp,
             icon: Icons.email_rounded,
             label: 'Email',
-            subtitle: tp.emailEnabled ? 'Tap Send to open your email app' : 'Off — enable to send email alerts',
+            subtitle: tp.emailEnabled ? 'Tap Send to open your email app' : 'Off � enable to send email alerts',
             iconBg: Colors.teal.withValues(alpha: 0.10),
             iconColor: Colors.teal,
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -8926,7 +9119,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           ),
         ]),
 
-        // ── ALERT FREQUENCY ─────────────────────────────────
+        // -- ALERT FREQUENCY ---------------------------------
         const SizedBox(height: 24),
         Text('ALERT FREQUENCY', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 4),
@@ -9022,13 +9215,13 @@ class _ReminderIntervalsScreenState extends State<ReminderIntervalsScreen> {
   String _intervalSummary(Medicine med) {
     switch (med.intervalType) {
       case 'every_x_hours':
-        return 'Every ${med.intervalHours}h â€” next at ${med.time}';
+        return 'Every ${med.intervalHours}h — next at ${med.time}';
       case 'meal':
         final timing = med.mealTiming == 'before' ? 'Before meal'
             : med.mealTiming == 'after' ? 'After meal' : 'With meal';
-        return '$timing â€” ${med.time}';
+        return '$timing — ${med.time}';
       default:
-        return 'Specific time â€” ${med.time}';
+        return 'Specific time — ${med.time}';
     }
   }
 
@@ -9674,21 +9867,21 @@ class _EraseAllDataScreenState extends State<EraseAllDataScreen> {
     switch (_role) {
       case 'Patient':
         return [
-          '• All medicines and schedules',
-          '• All medicine logs and history',
-          '• Guardian connections',
-          '• SOS alerts',
-          '• Profile photo',
-          '• Health information (weight, height, blood type, allergies)',
-          '• Emergency contact details',
+          '� All medicines and schedules',
+          '� All medicine logs and history',
+          '� Guardian connections',
+          '� SOS alerts',
+          '� Profile photo',
+          '� Health information (weight, height, blood type, allergies)',
+          '� Emergency contact details',
         ];
       case 'Guardian':
       case 'Family':
         return [
-          '• All patient connections',
-          '• Profile photo',
-          '• Health information',
-          '• Emergency contact details',
+          '� All patient connections',
+          '� Profile photo',
+          '� Health information',
+          '� Emergency contact details',
         ];
       default: return [];
     }
@@ -9994,7 +10187,7 @@ class _EraseAllDataScreenState extends State<EraseAllDataScreen> {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
                 ),
-                child: Text('$role Account — Erase All Data', style: TextStyle(fontSize: tp.fs(11), color: Colors.red, fontWeight: FontWeight.w700)),
+                child: Text('$role Account � Erase All Data', style: TextStyle(fontSize: tp.fs(11), color: Colors.red, fontWeight: FontWeight.w700)),
               ),
               const SizedBox(height: 10),
               Text(
@@ -10134,7 +10327,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _loadProfilePhoto() async {
     final user = UserDatabase.currentUser;
     if (user == null || user.photoUrl.isEmpty) {
-      // Photo was deleted â€” clear local bytes so UI shows initials
+      // Photo was deleted — clear local bytes so UI shows initials
       if (mounted && _profileImageBytes != null) {
         setState(() => _profileImageBytes = null);
       }
@@ -10152,7 +10345,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final response = await supabase.storage.from('avatars').download(fileName);
       if (mounted) setState(() => _profileImageBytes = response);
     } catch (_) {
-      // Download failed â€” clear stale bytes
+      // Download failed — clear stale bytes
       if (mounted && _profileImageBytes != null) {
         setState(() => _profileImageBytes = null);
       }
@@ -11367,13 +11560,13 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
         if (isCurrent) {
-          // Deleted the active account â€” go to login
+          // Deleted the active account — go to login
           Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(builder: (_) => const AuthScreen()),
             (route) => false,
           );
         } else {
-          // Rebuild list immediately â€” account is already removed from loggedInAccounts
+          // Rebuild list immediately — account is already removed from loggedInAccounts
           setState(() {});
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -12439,13 +12632,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     fg = const Color(0xFF4FC3F7);
                   } else if (!isFuture && adh >= 0) {
                     if (adh >= 0.75) {
-                      bg = const Color(0xFF1B5E20); // dark green — Taken
+                      bg = const Color(0xFF1B5E20); // dark green � Taken
                       fg = Colors.white;
                     } else if (adh >= 0.4) {
-                      bg = const Color(0xFFF9A825); // dark yellow — Upcoming
+                      bg = const Color(0xFFF9A825); // dark yellow � Upcoming
                       fg = Colors.white;
                     } else {
-                      bg = const Color(0xFFB71C1C); // dark red — Missed
+                      bg = const Color(0xFFB71C1C); // dark red � Missed
                       fg = Colors.white;
                     }
                   } else {
@@ -14635,7 +14828,7 @@ class _MedsScreenState extends State<MedsScreen>
                             color: tp.textPrimary,
                           ),
                           decoration: InputDecoration(
-                            hintText: '🔍 Search medicines...',
+                            hintText: '?? Search medicines...',
                             hintStyle: TextStyle(
                               color: tp.textSecondary,
                               fontSize: tp.fs(14),
@@ -16578,12 +16771,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                               child: _pickerRow(
                                 tp,
                                 'MEDICINE TYPE (optional)',
-                                _type ?? '— Not set',
+                                _type ?? '� Not set',
                                 () => _showScrollPicker(
                                   title: 'Medicine Type',
-                                  options: ['— Not set', ..._types],
-                                  selected: _type ?? '— Not set',
-                                  onSelect: (v) => setState(() => _type = v == '— Not set' ? null : v),
+                                  options: ['� Not set', ..._types],
+                                  selected: _type ?? '� Not set',
+                                  onSelect: (v) => setState(() => _type = v == '� Not set' ? null : v),
                                 ),
                               ),
                             ),
@@ -16592,12 +16785,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                               child: _pickerRow(
                                 tp,
                                 'CATEGORY (optional)',
-                                _category ?? '— Not set',
+                                _category ?? '� Not set',
                                 () => _showScrollPicker(
                                   title: 'Category',
-                                  options: ['— Not set', ..._categories],
-                                  selected: _category ?? '— Not set',
-                                  onSelect: (v) => setState(() => _category = v == '— Not set' ? null : v),
+                                  options: ['� Not set', ..._categories],
+                                  selected: _category ?? '� Not set',
+                                  onSelect: (v) => setState(() => _category = v == '� Not set' ? null : v),
                                 ),
                               ),
                             ),
@@ -18646,9 +18839,9 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // EMERGENCY SOS SCREEN
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class _EmergencySOSScreen extends StatefulWidget {
   const _EmergencySOSScreen();
   @override
@@ -18830,14 +19023,14 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
 
-                // ── Big SOS button ──────────────────────────────────────────
+                // -- Big SOS button ------------------------------------------
                 Center(
                   child: AnimatedBuilder(
                     animation: _pulse,
                     builder: (_, __) => GestureDetector(
                       onTap: _sending ? null : () {
                         final name = me?.fullName ?? 'Patient';
-                        _confirmSOS('Emergency', '🚨 EMERGENCY: $name needs immediate help!');
+                        _confirmSOS('Emergency', '?? EMERGENCY: $name needs immediate help!');
                       },
                       child: Stack(alignment: Alignment.center, children: [
                         // Outer pulse ring
@@ -18883,7 +19076,7 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
 
                 const SizedBox(height: 12),
                 Center(child: Text(
-                  _sent ? '✅ SOS Sent Successfully!' : 'Tap to send emergency alert',
+                  _sent ? '? SOS Sent Successfully!' : 'Tap to send emergency alert',
                   style: TextStyle(
                     fontSize: tp.fs(14),
                     fontWeight: FontWeight.w600,
@@ -18893,7 +19086,7 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
 
                 const SizedBox(height: 24),
 
-                // ── Quick action buttons ────────────────────────────────────
+                // -- Quick action buttons ------------------------------------
                 Text('Quick Actions', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary)),
                 const SizedBox(height: 10),
                 Row(children: [
@@ -18902,7 +19095,7 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
                     label: 'Missed Dose',
                     onTap: () {
                       final name = me?.fullName ?? 'Patient';
-                      _confirmSOS('Missed Dose', '⚠️ MISSED DOSE: $name has missed their medication and may need assistance.');
+                      _confirmSOS('Missed Dose', '?? MISSED DOSE: $name has missed their medication and may need assistance.');
                     },
                   )),
                   const SizedBox(width: 10),
@@ -18911,7 +19104,7 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
                     label: 'Feeling Unwell',
                     onTap: () {
                       final name = me?.fullName ?? 'Patient';
-                      _confirmSOS('Unwell', '🤒 UNWELL: $name is not feeling well and needs attention.');
+                      _confirmSOS('Unwell', '?? UNWELL: $name is not feeling well and needs attention.');
                     },
                   )),
                 ]),
@@ -18922,7 +19115,7 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
                     label: 'Need Doctor',
                     onTap: () {
                       final name = me?.fullName ?? 'Patient';
-                      _confirmSOS('Doctor Needed', '🏥 URGENT: $name needs to see a doctor immediately.');
+                      _confirmSOS('Doctor Needed', '?? URGENT: $name needs to see a doctor immediately.');
                     },
                   )),
                   const SizedBox(width: 10),
@@ -18938,7 +19131,7 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
 
                 const SizedBox(height: 20),
 
-                // ── Connected guardians ─────────────────────────────────────
+                // -- Connected guardians -------------------------------------
                 Text('Connected Guardians (${_guardians.length})',
                   style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary)),
                 const SizedBox(height: 10),
@@ -18977,7 +19170,7 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
 
                 const SizedBox(height: 20),
 
-                // ── SOS history ─────────────────────────────────────────────
+                // -- SOS history ---------------------------------------------
                 if (_history.isNotEmpty) ...[
                   Text('Recent SOS History', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary)),
                   const SizedBox(height: 10),
@@ -19038,9 +19231,9 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
     );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // ACTIVITY REPORT SCREEN
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class _ActivityReportScreen extends StatefulWidget {
   const _ActivityReportScreen();
   @override
@@ -19120,7 +19313,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
     }
   }
 
-  // ── Stats ──────────────────────────────────────────────────────────────────
+  // -- Stats ------------------------------------------------------------------
   int get _takenCount => _logs.where((l) => l['status'] == 'taken').length;
   int get _missedCount {
     // Count active meds that have no taken log in range
@@ -19189,7 +19382,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
     );
   }
 
-  // ── Range selector ─────────────────────────────────────────────────────────
+  // -- Range selector ---------------------------------------------------------
   Widget _rangeSelector(ThemeProvider tp) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
     child: Row(
@@ -19225,7 +19418,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
     ),
   );
 
-  // ── Overview tab ───────────────────────────────────────────────────────────
+  // -- Overview tab -----------------------------------------------------------
   Widget _buildOverview(ThemeProvider tp) {
     final rate = _adherenceRate;
     final rateColor = rate >= 80 ? Colors.green : rate >= 50 ? Colors.orange : Colors.redAccent;
@@ -19264,9 +19457,9 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
             ),
             const SizedBox(height: 16),
             Text(
-              rate >= 80 ? '🌟 Excellent adherence! Keep it up.'
-                  : rate >= 50 ? '⚠️ Room for improvement. Try not to miss doses.'
-                  : '🔴 Low adherence. Please take your medicines on time.',
+              rate >= 80 ? '?? Excellent adherence! Keep it up.'
+                  : rate >= 50 ? '?? Room for improvement. Try not to miss doses.'
+                  : '?? Low adherence. Please take your medicines on time.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, height: 1.4),
             ),
@@ -19317,7 +19510,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(name, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
-                Text('${med['time'] ?? ''} · ${med['dosage'] ?? ''} · ${med['type'] ?? ''}',
+                Text('${med['time'] ?? ''} � ${med['dosage'] ?? ''} � ${med['type'] ?? ''}',
                   style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
               ])),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -19333,7 +19526,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
                 ),
                 if (snoozeLogs > 0) ...[
                   const SizedBox(height: 3),
-                  Text('Snoozed $snoozeLogs×', style: TextStyle(fontSize: tp.fs(10), color: Colors.orange)),
+                  Text('Snoozed $snoozeLogs�', style: TextStyle(fontSize: tp.fs(10), color: Colors.orange)),
                 ],
               ]),
             ])),
@@ -19343,7 +19536,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
     );
   }
 
-  // ── History tab ────────────────────────────────────────────────────────────
+  // -- History tab ------------------------------------------------------------
   Widget _buildHistory(ThemeProvider tp) {
     if (_logs.isEmpty && _actions.isEmpty) {
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -19358,7 +19551,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
       ..._logs.map((l) => {
         'time': l['taken_at'] as String? ?? '',
         'name': l['medicine_name'] as String? ?? '',
-        'detail': '${l['dosage'] ?? ''} · ${l['status'] == 'assisted' ? 'Assisted by guardian' : 'Self-administered'}',
+        'detail': '${l['dosage'] ?? ''} � ${l['status'] == 'assisted' ? 'Assisted by guardian' : 'Self-administered'}',
         'type': l['status'] as String? ?? 'taken',
       }),
       ..._actions.where((a) => (a['action'] as String? ?? '').startsWith('snoozed_')).map((a) => {
@@ -19385,7 +19578,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
           final label = isTaken ? 'Taken' : isAssisted ? 'Assisted' : isSnoozed ? 'Snoozed' : 'Missed';
           DateTime? dt;
           try { dt = DateTime.parse(item['time'] as String); } catch (_) {}
-          final timeStr = dt != null ? DateFormat('MMM d · h:mm a').format(dt.toLocal()) : '';
+          final timeStr = dt != null ? DateFormat('MMM d � h:mm a').format(dt.toLocal()) : '';
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: _glassCard(tp, child: Row(children: [
@@ -19415,7 +19608,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
     );
   }
 
-  // ── Insights tab ───────────────────────────────────────────────────────────
+  // -- Insights tab -----------------------------------------------------------
   Widget _buildInsights(ThemeProvider tp) {
     // Best streak: consecutive days with 100% adherence
     // Most snoozed medicine
@@ -19455,15 +19648,15 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
         _insightTile(tp,
           icon: Icons.local_fire_department_rounded, color: Colors.deepOrange,
           title: 'Most Consistent',
-          value: mostConsistent?.key ?? '—',
-          subtitle: mostConsistent != null ? 'Taken ${mostConsistent.value}× in range' : 'No data yet',
+          value: mostConsistent?.key ?? '�',
+          subtitle: mostConsistent != null ? 'Taken ${mostConsistent.value}� in range' : 'No data yet',
         ),
         const SizedBox(height: 10),
         _insightTile(tp,
           icon: Icons.snooze_rounded, color: Colors.orange,
           title: 'Most Snoozed',
-          value: mostSnoozed?.key ?? '—',
-          subtitle: mostSnoozed != null ? 'Snoozed ${mostSnoozed.value}× in range' : 'No snoozes recorded',
+          value: mostSnoozed?.key ?? '�',
+          subtitle: mostSnoozed != null ? 'Snoozed ${mostSnoozed.value}� in range' : 'No snoozes recorded',
         ),
         const SizedBox(height: 10),
         _insightTile(tp,
@@ -19482,17 +19675,17 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
 
         const SizedBox(height: 20),
         _glassCard(tp, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('💡 Tips', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+          Text('?? Tips', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
           const SizedBox(height: 10),
           ...[
             'Set a consistent daily routine to improve adherence.',
-            'Use snooze only when necessary — too many snoozes can lead to missed doses.',
+            'Use snooze only when necessary � too many snoozes can lead to missed doses.',
             'Connect a guardian to get reminders when you forget.',
             'Check your History tab regularly to spot patterns.',
           ].map((tip) => Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('• ', style: TextStyle(color: tp.textSecondary, fontSize: tp.fs(13))),
+              Text('� ', style: TextStyle(color: tp.textSecondary, fontSize: tp.fs(13))),
               Expanded(child: Text(tip, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, height: 1.4))),
             ]),
           )),
@@ -19539,9 +19732,9 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
     );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // HEALTH SUMMARY SCREEN
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class _HealthSummaryScreen extends StatefulWidget {
   final UserAccount user;
   const _HealthSummaryScreen({required this.user});
@@ -19602,7 +19795,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
     }
   }
 
-  // ── PDF generation ─────────────────────────────────────────────────────────
+  // -- PDF generation ---------------------------------------------------------
 
   Future<void> _downloadPdf() async {
     final u = widget.user;
@@ -19616,7 +19809,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
       content: Row(children: [
         SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
         SizedBox(width: 12),
-        Text('Generating PDF…'),
+        Text('Generating PDF�'),
       ]),
       duration: Duration(seconds: 10),
       backgroundColor: Color(0xFF1565C0),
@@ -19633,10 +19826,10 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
-      // Share the file — on Android this opens the system sheet (Save / Open with)
+      // Share the file � on Android this opens the system sheet (Save / Open with)
       await Share.shareXFiles(
         [XFile(file.path, mimeType: 'application/pdf')],
-        subject: 'MediTrack Health Summary — ${u.fullName}',
+        subject: 'MediTrack Health Summary � ${u.fullName}',
       );
     } catch (e) {
       if (!mounted) return;
@@ -19653,7 +19846,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
   Future<Uint8List> _buildPdf(UserAccount u, double adherence, DateTime now) async {
     final pdf = pw.Document();
 
-    // ── Colour palette ──────────────────────────────────────────────────────
+    // -- Colour palette ------------------------------------------------------
     const primary  = PdfColor(0.08, 0.40, 0.75);   // #1565C0
     const accent   = PdfColor(0.01, 0.53, 0.82);   // #0288D1
     const green    = PdfColor(0.22, 0.56, 0.24);   // #388E3C
@@ -19668,12 +19861,12 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
 
     final adherenceColor = adherence >= 80 ? green : adherence >= 50 ? orange : red;
 
-    // ── Reusable builders ───────────────────────────────────────────────────
+    // -- Reusable builders ---------------------------------------------------
     pw.Widget sectionHeader(String title, PdfColor color) => pw.Container(
       margin: const pw.EdgeInsets.only(top: 16, bottom: 6),
       decoration: pw.BoxDecoration(color: bgLight),
       child: pw.Row(children: [
-        // Left accent bar — separate container avoids borderRadius + non-uniform border conflict
+        // Left accent bar � separate container avoids borderRadius + non-uniform border conflict
         pw.Container(width: 3, height: 28, color: color),
         pw.SizedBox(width: 8),
         pw.Text(title,
@@ -19744,13 +19937,13 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
       ]),
     );
 
-    // ── Page ────────────────────────────────────────────────────────────────
+    // -- Page ----------------------------------------------------------------
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.symmetric(horizontal: 36, vertical: 36),
       build: (ctx) => [
 
-        // ── Header banner (solid colour — gradients not supported) ─────────
+        // -- Header banner (solid colour � gradients not supported) ---------
         pw.Container(
           width: double.infinity,
           padding: const pw.EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -19780,7 +19973,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
 
         pw.SizedBox(height: 14),
 
-        // ── Patient identity ───────────────────────────────────────────────
+        // -- Patient identity -----------------------------------------------
         pw.Container(
           padding: const pw.EdgeInsets.all(12),
           decoration: pw.BoxDecoration(
@@ -19821,7 +20014,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
           ]),
         ),
 
-        // ── This-week stats ────────────────────────────────────────────────
+        // -- This-week stats ------------------------------------------------
         sectionHeader('This Week\'s Adherence', primary),
         pw.Row(children: [
           statBox('Taken',   '$_takenThisWeek',  green),
@@ -19831,7 +20024,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
         ]),
         pw.SizedBox(height: 8),
 
-        // Adherence bar — outer track
+        // Adherence bar � outer track
         pw.Stack(children: [
           pw.Container(
             height: 10,
@@ -19861,7 +20054,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
             fontStyle: pw.FontStyle.italic),
         ),
 
-        // ── Personal information ───────────────────────────────────────────
+        // -- Personal information -------------------------------------------
         sectionHeader('Personal Information', primary),
         pw.Container(
           padding: const pw.EdgeInsets.all(10),
@@ -19878,7 +20071,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
           ]),
         ),
 
-        // ── Health information ─────────────────────────────────────────────
+        // -- Health information ---------------------------------------------
         sectionHeader('Health Information', red),
         pw.Container(
           padding: const pw.EdgeInsets.all(10),
@@ -19897,7 +20090,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
           ]),
         ),
 
-        // ── Active medicines ───────────────────────────────────────────────
+        // -- Active medicines -----------------------------------------------
         sectionHeader('Active Medicines (${_meds.length})', green),
         if (_meds.isEmpty)
           pw.Text('No active medicines on record.',
@@ -19906,7 +20099,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
         else
           pw.Column(children: _meds.map(medRow).toList()),
 
-        // ── Emergency contact ──────────────────────────────────────────────
+        // -- Emergency contact ----------------------------------------------
         sectionHeader('Emergency Contact', red),
         pw.Container(
           padding: const pw.EdgeInsets.all(10),
@@ -19926,7 +20119,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
 
         pw.SizedBox(height: 24),
 
-        // ── Footer ─────────────────────────────────────────────────────────
+        // -- Footer ---------------------------------------------------------
         pw.Divider(color: divClr, thickness: 0.5),
         pw.SizedBox(height: 4),
         pw.Row(
@@ -19975,7 +20168,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
         ),
         const SizedBox(width: 12),
         Expanded(child: Text(label, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary))),
-        Text(value.isEmpty ? '—' : value,
+        Text(value.isEmpty ? '�' : value,
           style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
       ]),
     );
@@ -20015,29 +20208,29 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
             tooltip: 'Share Summary',
             onPressed: () {
               final buf = StringBuffer();
-              buf.writeln('📋 Health Summary — ${u.fullName}');
+              buf.writeln('?? Health Summary � ${u.fullName}');
               buf.writeln('Generated: ${DateFormat('MMM d, yyyy').format(DateTime.now())}');
               buf.writeln('');
-              buf.writeln('👤 Personal Info');
-              buf.writeln('  DOB: ${u.dob.isEmpty ? "—" : u.dob}');
-              buf.writeln('  Gender: ${u.gender.isEmpty ? "—" : u.gender}');
-              buf.writeln('  Blood Type: ${u.bloodType.isEmpty ? "—" : u.bloodType}');
-              buf.writeln('  Weight: ${u.weight.isEmpty ? "—" : "${u.weight} kg"}');
-              buf.writeln('  Height: ${u.height.isEmpty ? "—" : "${u.height} cm"}');
+              buf.writeln('?? Personal Info');
+              buf.writeln('  DOB: ${u.dob.isEmpty ? "�" : u.dob}');
+              buf.writeln('  Gender: ${u.gender.isEmpty ? "�" : u.gender}');
+              buf.writeln('  Blood Type: ${u.bloodType.isEmpty ? "�" : u.bloodType}');
+              buf.writeln('  Weight: ${u.weight.isEmpty ? "�" : "${u.weight} kg"}');
+              buf.writeln('  Height: ${u.height.isEmpty ? "�" : "${u.height} cm"}');
               buf.writeln('  Allergies: ${u.allergies.isEmpty ? "None" : u.allergies}');
               buf.writeln('');
-              buf.writeln('💊 Active Medicines (${_meds.length})');
+              buf.writeln('?? Active Medicines (${_meds.length})');
               for (final m in _meds) {
-                buf.writeln('  • ${m['name']} — ${m['dosage']} at ${m['time']}');
+                buf.writeln('  � ${m['name']} � ${m['dosage']} at ${m['time']}');
               }
               buf.writeln('');
-              buf.writeln('📊 This Week');
+              buf.writeln('?? This Week');
               buf.writeln('  Taken: $_takenThisWeek  Missed: $_missedThisWeek  Snoozed: $_snoozeThisWeek');
               buf.writeln('  Adherence: ${adherence.toStringAsFixed(0)}%');
               buf.writeln('');
-              buf.writeln('🚨 Emergency Contact');
-              buf.writeln('  ${u.emergencyName.isEmpty ? "—" : u.emergencyName} (${u.emergencyRelationship.isEmpty ? "—" : u.emergencyRelationship})');
-              buf.writeln('  ${u.emergencyPhone.isEmpty ? "—" : u.emergencyPhone}');
+              buf.writeln('?? Emergency Contact');
+              buf.writeln('  ${u.emergencyName.isEmpty ? "�" : u.emergencyName} (${u.emergencyRelationship.isEmpty ? "�" : u.emergencyRelationship})');
+              buf.writeln('  ${u.emergencyPhone.isEmpty ? "�" : u.emergencyPhone}');
               Share.share(buf.toString());
             },
           ),
@@ -20167,7 +20360,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
                             const SizedBox(width: 12),
                             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(m['name'] as String? ?? '', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
-                              Text('${m['dosage'] ?? ''} · ${m['type'] ?? ''} · ${m['time'] ?? ''}',
+                              Text('${m['dosage'] ?? ''} � ${m['type'] ?? ''} � ${m['time'] ?? ''}',
                                 style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
                               if ((m['notes'] as String? ?? '').isNotEmpty)
                                 Text(m['notes'] as String, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, fontStyle: FontStyle.italic)),
@@ -20210,7 +20403,7 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
                               ),
                             )
                           else
-                            Text('—', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                            Text('�', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
                         ]),
                       ])),
 
