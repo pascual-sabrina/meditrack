@@ -8144,6 +8144,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 sRow(icon: Icons.palette_rounded, label: 'Personalization', subtitle: 'Theme, font size', iconBg: Colors.purple.withValues(alpha: 0.10), iconColor: Colors.purple, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PersonalizationScreen())).then((_) => setState(() {}))),
                 sRow(icon: Icons.security_rounded, label: 'Privacy and Security', subtitle: 'Password, app lock, privacy policy', iconBg: Colors.redAccent.withValues(alpha: 0.10), iconColor: Colors.redAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySecurityScreen())).then((_) => setState(() {}))),
                 sRow(icon: Icons.help_outline_rounded, label: 'Help and Support', subtitle: 'Help center, contact, FAQ', iconBg: Colors.teal.withValues(alpha: 0.10), iconColor: Colors.teal, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpSupportScreen()))),
+                sRow(icon: Icons.settings_applications_rounded, label: 'System', subtitle: 'Reset, erase all data', iconBg: Colors.grey.withValues(alpha: 0.15), iconColor: Colors.grey, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SystemSettingsScreen()))),
                 sRow(icon: Icons.info_outline_rounded, label: 'About App', subtitle: 'Version, developers, terms', iconBg: Colors.blueGrey.withValues(alpha: 0.10), iconColor: Colors.blueGrey, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen())), showDivider: false),
                 const SizedBox(height: 20),
               ]),
@@ -9357,7 +9358,6 @@ class PrivacySecurityScreen extends StatefulWidget {
 
 class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
   late final VoidCallback _listener;
-  bool _resetting = false;
 
   @override
   void initState() {
@@ -9368,35 +9368,9 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
   @override
   void dispose() { themeProvider.removeListener(_listener); super.dispose(); }
 
-  String get _role => UserDatabase.currentUser?.role ?? 'Patient';
-
-  List<String> get _resetItems {
-    switch (_role) {
-      case 'Patient':
-        return [
-          '- All medicines and schedules',
-          '- All medicine logs and history',
-          '- Guardian connections',
-          '- SOS alerts',
-          '- Profile photo',
-          '- Health information',
-          '- Emergency contact',
-        ];
-      case 'Guardian':
-      case 'Family':
-        return [
-          '- All patient connections',
-          '- Profile photo',
-          '- Personal profile information',
-        ];
-      default: return [];
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
-    final role = _role;
     return _SettingsSubScreen(
       title: 'Privacy and Security',
       children: [
@@ -9443,273 +9417,8 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
             showDivider: false,
           ),
         ]),
-
-        const SizedBox(height: 20),
-
-        // -- Danger Zone ----------------------------------
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.red.withValues(alpha: tp.isDark ? 0.10 : 0.05),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.red.withValues(alpha: 0.4), width: 1.5),
-          ),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Container(
-                  width: 36, height: 36,
-                  decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
-                  child: const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 20),
-                ),
-                const SizedBox(width: 10),
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Danger Zone', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold, color: Colors.red)),
-                  Text('Irreversible actions', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
-                ]),
-              ]),
-              const SizedBox(height: 12),
-              Divider(height: 1, color: Colors.red.withValues(alpha: 0.25)),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
-                ),
-                child: Text('$role Account Reset', style: TextStyle(fontSize: tp.fs(11), color: Colors.red, fontWeight: FontWeight.w700)),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Permanently clears all your $role data from the app and database. Your login credentials will remain active.',
-                style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, height: 1.5),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: tp.isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: tp.isDark ? Colors.white.withValues(alpha: 0.10) : Colors.black.withValues(alpha: 0.08)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Will be deleted:', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.textPrimary)),
-                    const SizedBox(height: 6),
-                    ..._resetItems.map((item) => Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(item, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, height: 1.4)),
-                    )),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: _resetting ? null : () => _showResetConfirmation(context),
-                  icon: _resetting
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Icon(Icons.delete_sweep_rounded, size: 20),
-                  label: Text(
-                    _resetting ? 'Resetting...' : 'Reset $role Data',
-                    style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: Colors.red.withValues(alpha: 0.4),
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
     );
-  }
-
-  void _showResetConfirmation(BuildContext context) {
-    final tp = themeProvider;
-    final role = _role;
-    final confirmCtrl = TextEditingController();
-    bool confirmed = false;
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setDialog) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 72, height: 72,
-                  decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.10), shape: BoxShape.circle),
-                  child: const Icon(Icons.delete_forever_rounded, color: Colors.red, size: 36),
-                ),
-                const SizedBox(height: 16),
-                Text('Reset $role Data?', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(children: [
-                    const Icon(Icons.error_outline_rounded, color: Colors.red, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(
-                      'This action CANNOT be undone. All your $role data will be permanently deleted.',
-                      style: TextStyle(fontSize: tp.fs(12), color: Colors.red, height: 1.4),
-                    )),
-                  ]),
-                ),
-                const SizedBox(height: 16),
-                Text('Type  RESET  to confirm:', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: confirmCtrl,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: Colors.red, letterSpacing: 4),
-                  decoration: InputDecoration(
-                    hintText: 'RESET',
-                    hintStyle: TextStyle(color: tp.textSecondary.withValues(alpha: 0.4), letterSpacing: 4),
-                    filled: true,
-                    fillColor: Colors.red.withValues(alpha: 0.06),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.red.withValues(alpha: 0.3))),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.red.withValues(alpha: 0.3))),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Colors.red, width: 1.5)),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                  ),
-                  onChanged: (v) => setDialog(() => confirmed = v.trim().toUpperCase() == 'RESET'),
-                ),
-                const SizedBox(height: 20),
-                Row(children: [
-                  Expanded(child: OutlinedButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: tp.textSecondary,
-                      side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w600)),
-                  )),
-                  const SizedBox(width: 12),
-                  Expanded(child: ElevatedButton(
-                    onPressed: confirmed ? () { Navigator.pop(ctx); _executeReset(context); } : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: Colors.red.withValues(alpha: 0.3),
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: Text('Reset Now', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold)),
-                  )),
-                ]),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _executeReset(BuildContext context) async {
-    final user = UserDatabase.currentUser;
-    if (user == null) return;
-    if (mounted) setState(() => _resetting = true);
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: Container(
-          padding: const EdgeInsets.all(28),
-          decoration: BoxDecoration(
-            color: themeProvider.isDark ? const Color(0xFF0A1628) : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircularProgressIndicator(color: Colors.red),
-            const SizedBox(height: 16),
-            Text('Resetting ${user.role} data...', style: TextStyle(fontSize: themeProvider.fs(14), color: themeProvider.textPrimary, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            Text('Please wait, do not close the app.', style: TextStyle(fontSize: themeProvider.fs(11), color: themeProvider.textSecondary)),
-          ]),
-        ),
-      ),
-    );
-    try {
-      final email = user.email.toLowerCase();
-      final role  = user.role;
-      if (role == 'Patient') {
-        await supabase.from('medicine_logs').delete().eq('user_email', email);
-        await supabase.from('medicines').delete().eq('user_email', email);
-        await supabase.from('guardian_connections').delete().eq('patient_email', email);
-        await supabase.from('sos_alerts').delete().eq('patient_email', email);
-        MedicineStore.medicines.clear();
-      } else {
-        await supabase.from('guardian_connections').delete().eq('guardian_email', email);
-      }
-      try {
-        final uid = supabase.auth.currentUser?.id;
-        final folder = (uid != null && uid.isNotEmpty) ? uid : email.replaceAll(RegExp(r'[^a-z0-9]'), '_');
-        await supabase.storage.from('avatars').remove(['$folder/avatar.jpg']);
-      } catch (_) {}
-      await supabase.from('users').update({
-        'photo_url': null, 'weight': null, 'height': null,
-        'blood_type': null, 'allergies': null, 'medical_conditions': null,
-        'emergency_name': null, 'emergency_relationship': null, 'emergency_phone': null,
-      }).eq('email', email).eq('role', role);
-      user.photoUrl = ''; user.weight = ''; user.height = '';
-      user.bloodType = ''; user.allergies = '';
-      user.emergencyName = ''; user.emergencyRelationship = ''; user.emergencyPhone = '';
-      if (context.mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Row(children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            Text('$role data has been reset successfully'),
-          ]),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 3),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ));
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const DashboardScreen()),
-          (route) => false,
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Reset failed: $e'),
-          backgroundColor: Colors.redAccent,
-          duration: const Duration(seconds: 4),
-        ));
-      }
-    } finally {
-      if (mounted) setState(() => _resetting = false);
-    }
   }
 }
 // -- 5. HELP & SUPPORT ----------------------------------------
@@ -9837,82 +9546,162 @@ class _EraseAllDataScreenState extends State<EraseAllDataScreen> {
     super.dispose();
   }
 
+  String get _role => UserDatabase.currentUser?.role ?? 'Patient';
+
+  List<String> get _eraseItems {
+    switch (_role) {
+      case 'Patient':
+        return [
+          '• All medicines and schedules',
+          '• All medicine logs and history',
+          '• Guardian connections',
+          '• SOS alerts',
+          '• Profile photo',
+          '• Health information (weight, height, blood type, allergies)',
+          '• Emergency contact details',
+        ];
+      case 'Guardian':
+      case 'Family':
+        return [
+          '• All patient connections',
+          '• Profile photo',
+          '• Health information',
+          '• Emergency contact details',
+        ];
+      default: return [];
+    }
+  }
+
   void _showConfirmationDialog() {
     final tp = themeProvider;
+    final role = _role;
+    final confirmCtrl = TextEditingController();
+    bool confirmed = false;
+
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: Colors.redAccent.withValues(alpha: 0.10),
-                  shape: BoxShape.circle,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDialog) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 72, height: 72,
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.10),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.delete_forever_rounded, color: Colors.red, size: 36),
                 ),
-                child: const Icon(Icons.warning_rounded, color: Colors.redAccent, size: 32),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Erase All Data?',
-                style: TextStyle(
-                  fontSize: tp.fs(20),
-                  fontWeight: FontWeight.bold,
-                  color: tp.textPrimary,
+                const SizedBox(height: 16),
+                Text(
+                  'Erase All Data?',
+                  style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'This will permanently delete:\n\n- All medicines\n- All logs\n- All settings\n- Your account\n\nThis action cannot be undone.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: tp.fs(13),
-                  color: tp.textSecondary,
-                  height: 1.5,
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.error_outline_rounded, color: Colors.red, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'This action CANNOT be undone. All your $role data will be permanently deleted from the app and database.',
+                          style: TextStyle(fontSize: tp.fs(12), color: Colors.red, height: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tp.isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: tp.isDark ? Colors.white.withValues(alpha: 0.10) : Colors.black.withValues(alpha: 0.08)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Will be deleted:', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                      const SizedBox(height: 6),
+                      ..._eraseItems.map((item) => Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Text(item, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, height: 1.4)),
+                      )),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Type  RESET  to confirm:',
+                  style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmCtrl,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.bold, color: Colors.red, letterSpacing: 4),
+                  decoration: InputDecoration(
+                    hintText: 'RESET',
+                    hintStyle: TextStyle(color: tp.textSecondary.withValues(alpha: 0.4), letterSpacing: 4),
+                    filled: true,
+                    fillColor: Colors.red.withValues(alpha: 0.06),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.red.withValues(alpha: 0.3))),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.red.withValues(alpha: 0.3))),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Colors.red, width: 1.5)),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                  ),
+                  onChanged: (v) => setDialog(() => confirmed = v.trim().toUpperCase() == 'RESET'),
+                ),
+                const SizedBox(height: 20),
+                Row(children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () => Navigator.pop(ctx),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: tp.textSecondary,
                         side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
                         padding: const EdgeInsets.symmetric(vertical: 13),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
-                      child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14))),
+                      child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w600)),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: _isErasing ? null : () {
-                        Navigator.pop(context);
-                        _eraseAllData();
-                      },
+                      onPressed: confirmed
+                          ? () { Navigator.pop(ctx); _eraseAllData(); }
+                          : null,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.redAccent,
+                        backgroundColor: Colors.red,
                         foregroundColor: Colors.white,
+                        disabledBackgroundColor: Colors.red.withValues(alpha: 0.3),
+                        elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 13),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        elevation: 0,
                       ),
-                      child: Text('Erase', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+                      child: Text('Erase Now', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold)),
                     ),
                   ),
-                ],
-              ),
-            ],
+                ]),
+              ],
+            ),
           ),
         ),
       ),
@@ -9920,125 +9709,222 @@ class _EraseAllDataScreenState extends State<EraseAllDataScreen> {
   }
 
   Future<void> _eraseAllData() async {
-    setState(() => _isErasing = true);
-    
     final user = UserDatabase.currentUser;
-    if (user == null) {
-      if (mounted) {
-        setState(() => _isErasing = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No user logged in'), backgroundColor: Colors.redAccent),
-        );
-      }
-      return;
-    }
+    if (user == null) return;
+    if (mounted) setState(() => _isErasing = true);
 
-    final email = user.email.toLowerCase();
-    final role = user.role;
+    // Show progress dialog
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: themeProvider.isDark ? const Color(0xFF0A1628) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const CircularProgressIndicator(color: Colors.red),
+            const SizedBox(height: 16),
+            Text(
+              'Erasing all data...',
+              style: TextStyle(fontSize: themeProvider.fs(14), color: themeProvider.textPrimary, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Please wait, do not close the app.',
+              style: TextStyle(fontSize: themeProvider.fs(11), color: themeProvider.textSecondary),
+            ),
+          ]),
+        ),
+      ),
+    );
 
     try {
-      // Delete all data from Supabase
-      await supabase.from('medicine_logs').delete().eq('user_email', email);
-      await supabase.from('medicines').delete().eq('user_email', email);
-      
-      // If guardian, delete connections
-      if (role == 'Guardian' || role == 'Family') {
+      final email = user.email.toLowerCase();
+      final role = user.role;
+
+      // Delete role-specific data
+      if (role == 'Patient') {
+        await supabase.from('medicine_logs').delete().eq('user_email', email);
+        await supabase.from('medicines').delete().eq('user_email', email);
+        await supabase.from('guardian_connections').delete().eq('patient_email', email);
+        await supabase.from('sos_alerts').delete().eq('patient_email', email);
+        MedicineStore.medicines.clear();
+      } else {
+        // Guardian / Family
         await supabase.from('guardian_connections').delete().eq('guardian_email', email);
       }
-      
-      // If patient, delete connections
-      if (role == 'Patient') {
-        await supabase.from('guardian_connections').delete().eq('patient_email', email);
-      }
-      
-      // Delete user account
-      await supabase.from('users').delete().eq('email', email).eq('role', role);
-      
-      // Clear local data
+
+      // Delete profile photo from storage
+      try {
+        final uid = supabase.auth.currentUser?.id;
+        final folder = (uid != null && uid.isNotEmpty)
+            ? uid
+            : email.replaceAll(RegExp(r'[^a-z0-9]'), '_');
+        await supabase.storage.from('avatars').remove(['$folder/avatar.jpg']);
+      } catch (_) {}
+
+      // Clear all user profile data (keep login credentials)
+      await supabase.from('users').update({
+        'photo_url': null,
+        'weight': null,
+        'height': null,
+        'blood_type': null,
+        'allergies': null,
+        'medical_conditions': null,
+        'emergency_name': null,
+        'emergency_relationship': null,
+        'emergency_phone': null,
+      }).eq('email', email).eq('role', role);
+
+      // Clear in-memory user profile fields
+      user.photoUrl = '';
+      user.weight = '';
+      user.height = '';
+      user.bloodType = '';
+      user.allergies = '';
+      user.emergencyName = '';
+      user.emergencyRelationship = '';
+      user.emergencyPhone = '';
+
+      // Clear all local SharedPreferences
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
-      
-      UserDatabase.currentUser = null;
-        themeProvider.appLockMode = 0; themeProvider.appLockPin = ''; // clear lock state on logout
-      MedicineStore.medicines.clear();
-      
-      // Navigate to auth screen
+
+      // Reset app lock state
+      themeProvider.appLockMode = 0;
+      themeProvider.appLockPin = '';
+
       if (mounted) {
+        Navigator.pop(context); // close progress dialog
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const AuthScreen()),
-          (r) => false,
+          MaterialPageRoute(builder: (_) => const DashboardScreen()),
+          (route) => false,
         );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Row(children: [
+            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+            const SizedBox(width: 10),
+            const Text('All data has been erased successfully'),
+          ]),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ));
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isErasing = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to erase data: $e'), backgroundColor: Colors.redAccent),
-        );
+        Navigator.pop(context); // close progress dialog
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Failed to erase data: $e'),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 4),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ));
       }
+    } finally {
+      if (mounted) setState(() => _isErasing = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
+    final role = _role;
     return _SettingsSubScreen(
       title: 'Erase All Data',
       children: [
+        // Warning banner
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: Colors.redAccent.withValues(alpha: 0.08),
+            color: Colors.red.withValues(alpha: tp.isDark ? 0.10 : 0.05),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3)),
+            border: Border.all(color: Colors.red.withValues(alpha: 0.4), width: 1.5),
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.warning_rounded, color: Colors.redAccent, size: 48),
-              const SizedBox(height: 16),
-              Text(
-                'Warning',
-                style: TextStyle(
-                  fontSize: tp.fs(18),
-                  fontWeight: FontWeight.bold,
-                  color: Colors.redAccent,
+              Row(children: [
+                Container(
+                  width: 40, height: 40,
+                  decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(12)),
+                  child: const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 22),
                 ),
+                const SizedBox(width: 12),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Danger Zone', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold, color: Colors.red)),
+                  Text('Irreversible action', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                ]),
+              ]),
+              const SizedBox(height: 14),
+              Divider(height: 1, color: Colors.red.withValues(alpha: 0.25)),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                ),
+                child: Text('$role Account — Erase All Data', style: TextStyle(fontSize: tp.fs(11), color: Colors.red, fontWeight: FontWeight.w700)),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Text(
-                'This action will permanently delete all your data including medicines, logs, settings, and your account. This cannot be undone.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: tp.fs(13),
-                  color: tp.textSecondary,
-                  height: 1.5,
+                'Permanently deletes all your $role data from the app and database. Your login credentials will remain active.',
+                style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, height: 1.5),
+              ),
+              const SizedBox(height: 14),
+              // What will be deleted list
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tp.isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: tp.isDark ? Colors.white.withValues(alpha: 0.10) : Colors.black.withValues(alpha: 0.08)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Will be deleted:', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                    const SizedBox(height: 6),
+                    ..._eraseItems.map((item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(item, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, height: 1.4)),
+                    )),
+                  ],
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 24),
+        // Erase button
         SizedBox(
           width: double.infinity,
-          child: ElevatedButton(
+          child: ElevatedButton.icon(
             onPressed: _isErasing ? null : _showConfirmationDialog,
+            icon: _isErasing
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.delete_sweep_rounded, size: 20),
+            label: Text(
+              _isErasing ? 'Erasing...' : 'Erase All Data',
+              style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold),
+            ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
+              backgroundColor: Colors.red,
               foregroundColor: Colors.white,
+              disabledBackgroundColor: Colors.red.withValues(alpha: 0.4),
+              elevation: 0,
               padding: const EdgeInsets.symmetric(vertical: 16),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              elevation: 0,
             ),
-            child: _isErasing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : Text(
-                    'Erase All Data',
-                    style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold),
-                  ),
           ),
         ),
       ],
