@@ -1,11 +1,11 @@
-﻿// ignore_for_file: use_build_context_synchronously
+// ignore_for_file: use_build_context_synchronously
 part of 'main.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // GUARDIAN SCREENS  -  Dashboard, Medications, Logs, Alerts, Settings
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
-// ── Top-level helpers used by guardian screens ────────────────────────────────
+// -- Top-level helpers used by guardian screens --------------------------------
 Widget _buildGuardianAvatar(ThemeProvider tp, double size) {
   final user = UserDatabase.currentUser;
   final name = user?.fullName ?? '';
@@ -363,7 +363,7 @@ void _showConnectViaLinkSheetStandalone(BuildContext context, {VoidCallback? onC
   );
 }
 
-// ── Shared helper: load connected patients for current guardian ───────────────
+// -- Shared helper: load connected patients for current guardian ---------------
 Future<List<Map<String, dynamic>>> _loadGuardianPatients() async {
   final me = UserDatabase.currentUser;
   if (me == null) return [];
@@ -379,7 +379,7 @@ Future<List<Map<String, dynamic>>> _loadGuardianPatients() async {
   }
 }
 
-// ── Shared helper: load medicines for a patient ───────────────────────────────
+// -- Shared helper: load medicines for a patient -------------------------------
 Future<List<Map<String, dynamic>>> _loadPatientMeds(String patientEmail) async {
   try {
     final rows = await supabase
@@ -393,7 +393,7 @@ Future<List<Map<String, dynamic>>> _loadPatientMeds(String patientEmail) async {
   }
 }
 
-// ── Shared helper: load logs for a patient ────────────────────────────────────
+// -- Shared helper: load logs for a patient ------------------------------------
 Future<List<Map<String, dynamic>>> _loadPatientLogs(String patientEmail, {int days = 30}) async {
   try {
     final since = DateTime.now().subtract(Duration(days: days));
@@ -410,9 +410,9 @@ Future<List<Map<String, dynamic>>> _loadPatientLogs(String patientEmail, {int da
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // 1. GUARDIAN DASHBOARD SCREEN
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class GuardianDashboardScreen extends StatefulWidget {
   final String role;
   const GuardianDashboardScreen({super.key, required this.role});
@@ -423,7 +423,7 @@ class GuardianDashboardScreen extends StatefulWidget {
 class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
   late final VoidCallback _themeListener;
   List<Map<String, dynamic>> _patients = [];
-  // patientEmail → {meds, logs}
+  // patientEmail ? {meds, logs}
   final Map<String, Map<String, dynamic>> _patientData = {};
   bool _loading = true;
   String? _selectedPatient; // email of currently viewed patient
@@ -464,7 +464,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
     }
   }
 
-  // Parse "H:MM AM/PM" → minutes since midnight
+  // Parse "H:MM AM/PM" ? minutes since midnight
   static int _toMins(String t) {
     try {
       final p = t.trim().split(' ');
@@ -488,7 +488,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
       child: _loading
           ? const Center(child: CircularProgressIndicator())
           : Column(children: [
-              // ── Header ──────────────────────────────────
+              // -- Header ----------------------------------
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                 child: Row(children: [
@@ -518,7 +518,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
                 ]),
               ),
               const SizedBox(height: 12),
-              // ── Patient selector ─────────────────────────
+              // -- Patient selector -------------------------
               if (_patients.isEmpty)
                 Expanded(child: _buildNoPatients(tp))
               else ...[
@@ -885,9 +885,9 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // 2. GUARDIAN MEDICATIONS SCREEN
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class GuardianMedicationsScreen extends StatefulWidget {
   const GuardianMedicationsScreen({super.key});
   @override
@@ -1062,7 +1062,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
       Expanded(child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _patients.isEmpty
-              ? Center(child: Text('No patients connected.', style: TextStyle(color: tp.textSecondary)))
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.people_outline_rounded, size: 48, color: tp.textSecondary.withValues(alpha: 0.4)), const SizedBox(height: 12), Text('No patients connected', style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.w600, color: tp.textPrimary)), const SizedBox(height: 6), Text('Connect a patient to view their medicine schedule here.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary))])))
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView.separated(
@@ -1191,9 +1191,9 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // 3. GUARDIAN LOGS SCREEN
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class GuardianLogsScreen extends StatefulWidget {
   const GuardianLogsScreen({super.key});
   @override
@@ -1299,7 +1299,7 @@ class _GuardianLogsScreenState extends State<GuardianLogsScreen> {
       Expanded(child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _patients.isEmpty
-              ? Center(child: Text('No patients connected.', style: TextStyle(color: tp.textSecondary)))
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.history_rounded, size: 48, color: tp.textSecondary.withValues(alpha: 0.4)), const SizedBox(height: 12), Text('No logs available', style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.w600, color: tp.textPrimary)), const SizedBox(height: 6), Text('Medicine logs for connected patients will appear here.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary))])))
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
@@ -1370,7 +1370,7 @@ class _GuardianLogsScreenState extends State<GuardianLogsScreen> {
                       if (_logs.isEmpty)
                         Center(child: Padding(
                           padding: const EdgeInsets.only(top: 40),
-                          child: Text('No logs in the last 30 days.', style: TextStyle(color: tp.textSecondary)),
+                            child: Text('No medicine logs in the last 30 days.\nLogs appear here once a patient marks a dose as taken.', textAlign: TextAlign.center, style: TextStyle(color: tp.textSecondary, fontSize: tp.fs(12))),
                         )),
                     ],
                   ),
@@ -1379,9 +1379,9 @@ class _GuardianLogsScreenState extends State<GuardianLogsScreen> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // 4. GUARDIAN ALERTS SCREEN
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class GuardianAlertsScreen extends StatefulWidget {
   const GuardianAlertsScreen({super.key});
   @override
@@ -1518,17 +1518,19 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
       Expanded(child: _loading
           ? const Center(child: CircularProgressIndicator())
           : (totalCount == 0)
-              ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.check_circle_outline_rounded, size: 56, color: const Color(0xFF1B5E20).withValues(alpha: 0.5)),
-                  const SizedBox(height: 12),
-                  Text('No alerts right now', style: TextStyle(fontSize: tp.fs(16), color: tp.textSecondary)),
-                ]))
+                  const SizedBox(height: 16),
+                  Text('All clear', style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                  const SizedBox(height: 8),
+                  Text('No alerts right now. Your patients are on track.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                ])))
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     children: [
-                      // ── Access requests (top priority) ──────
+                      // -- Access requests (top priority) ------
                       if (_accessRequests.isNotEmpty) ...[
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
@@ -1591,7 +1593,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                           ),
                         ],
                       ],
-                      // ── Medication alerts ────────────────────
+                      // -- Medication alerts --------------------
                       ..._alerts.map((alert) {
                         final color = alert.severity == _AlertSeverity.high ? const Color(0xFFB71C1C) : const Color(0xFFF57F17);
                         final icon = alert.severity == _AlertSeverity.high ? Icons.error_rounded : Icons.warning_amber_rounded;
@@ -1627,9 +1629,9 @@ class _GuardianAlert {
   const _GuardianAlert({required this.patientName, required this.message, required this.severity, required this.time});
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // 5. GUARDIAN SETTINGS SCREEN
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class GuardianSettingsScreen extends StatefulWidget {
   const GuardianSettingsScreen({super.key});
   @override
@@ -1737,8 +1739,16 @@ class _GuardianSettingsScreenState extends State<GuardianSettingsScreen> {
           // Notification Methods
           sectionLabel('Notification Methods'),
           toggleRow('Push Notification', 'In-app alerts', _pushEnabled, (v) => setState(() => _pushEnabled = v)),
-          toggleRow('Email', 'Send alerts to your email', _emailEnabled, (v) => setState(() => _emailEnabled = v)),
-          toggleRow('SMS', 'Send alerts via text message', _smsEnabled, (v) => setState(() => _smsEnabled = v)),
+          toggleRow('Email', 'Coming soon - alerts sent to your email', false, (_) {}),
+          toggleRow('SMS', 'Coming soon - alerts sent via text message', false, (_) {}),
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.orange.withValues(alpha: 0.25))),
+              child: Row(children: [const Icon(Icons.info_outline_rounded, color: Colors.orange, size: 14), const SizedBox(width: 8), Expanded(child: Text('Email and SMS delivery will be available in a future update.', style: TextStyle(fontSize: tp.fs(11), color: Colors.orange.shade700)))]),
+            ),
+          ),
 
           // Alert Frequency
           sectionLabel('Alert Frequency'),
@@ -1771,7 +1781,7 @@ class _GuardianSettingsScreenState extends State<GuardianSettingsScreen> {
           else if (_patients.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text('No patients linked.', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+              child: Text('No patients linked yet.', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
             )
           else
             ..._patients.map((p) {
@@ -1830,9 +1840,9 @@ class _GuardianSettingsScreenState extends State<GuardianSettingsScreen> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // PATIENT DETAIL TABS (used by _PatientDetailScreen in main.dart)
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class _PatientOverviewTab extends StatefulWidget {
   final String patientEmail;
   final String patientName;
@@ -2314,7 +2324,7 @@ class _PatientLogsTabState extends State<_PatientLogsTab> {
   Widget build(BuildContext context) {
     final tp = themeProvider;
     if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_logs.isEmpty) return Center(child: Text('No logs in 30 days.', style: TextStyle(color: tp.textSecondary)));
+    if (_logs.isEmpty) return Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.history_toggle_off_rounded, size: 56, color: tp.textSecondary.withValues(alpha: 0.35)), const SizedBox(height: 16), Text('No activity in the last 30 days', style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.w600, color: tp.textPrimary)), const SizedBox(height: 8), Text('Medicine logs will appear here once the patient starts taking their doses.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary))])));
     
     // Analyze patterns
     final patterns = _analyzePatterns();
@@ -2653,9 +2663,9 @@ class _PatientAlertsTabState extends State<_PatientAlertsTab> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // PATIENT PROFILE SHEET  -  shown when guardian taps "Details" on dashboard
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class _PatientProfileSheet extends StatefulWidget {
   final String patientEmail;
   final String patientName;
@@ -2789,9 +2799,9 @@ class _PatientProfileSheetState extends State<_PatientProfileSheet> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // GUARDIAN PATIENTS CARD  -  used in ProfileScreen for Guardian/Family role
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class _GuardianPatientsCard extends StatefulWidget {
   final ThemeProvider tp;
   const _GuardianPatientsCard({required this.tp});
@@ -2860,7 +2870,7 @@ class _GuardianPatientsCardState extends State<_GuardianPatientsCard> {
             else if (_patients.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Text('No patients connected yet.', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                child: Text('No patients connected yet.\nAsk a patient to share their link or QR code.', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
               )
             else
               ...List.generate(_patients.length, (i) {
@@ -2932,9 +2942,9 @@ class _GuardianPatientsCardState extends State<_GuardianPatientsCard> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // PROFILE CARD WIDGETS  -  extracted for reuse in ProfileScreen
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class _ProfileHealthInfoCard extends StatelessWidget {
   final ThemeProvider tp;
   final UserAccount user;
@@ -3059,9 +3069,9 @@ class _ProfileEmergencyContactCard extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // GUARDIAN ADD MEDICINE SCREEN  -  wraps MedicineFormScreen for a patient
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 class _GuardianAddMedScreen extends StatelessWidget {
   final String patientEmail;
   final String patientName;

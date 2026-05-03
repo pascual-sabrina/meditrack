@@ -153,21 +153,21 @@ class ThemeProvider extends ChangeNotifier {
   // language index
   int languageIndex = 0;
   static const List<Map<String, String>> languages = [
-    {'name': 'English',    'flag': '', 'code': 'en'},
-    {'name': 'Filipino',   'flag': '', 'code': 'fil'},
-    {'name': 'Korean',     'flag': '', 'code': 'ko'},
-    {'name': 'Japanese',   'flag': '', 'code': 'ja'},
-    {'name': 'Spanish',    'flag': '', 'code': 'es'},
-    {'name': 'French',     'flag': '', 'code': 'fr'},
-    {'name': 'German',     'flag': '', 'code': 'de'},
-    {'name': 'Chinese',    'flag': '', 'code': 'zh'},
-    {'name': 'Arabic',     'flag': '', 'code': 'ar'},
-    {'name': 'Hindi',      'flag': '', 'code': 'hi'},
-    {'name': 'Portuguese', 'flag': '', 'code': 'pt'},
-    {'name': 'Indonesian', 'flag': '', 'code': 'id'},
-    {'name': 'Malay',      'flag': '', 'code': 'ms'},
-    {'name': 'Thai',       'flag': '', 'code': 'th'},
-    {'name': 'Vietnamese', 'flag': '', 'code': 'vi'},
+    {'name': 'English',    'flag': 'EN', 'code': 'en'},
+    {'name': 'Filipino',   'flag': 'PH', 'code': 'fil'},
+    {'name': 'Korean',     'flag': 'KR', 'code': 'ko'},
+    {'name': 'Japanese',   'flag': 'JP', 'code': 'ja'},
+    {'name': 'Spanish',    'flag': 'ES', 'code': 'es'},
+    {'name': 'French',     'flag': 'FR', 'code': 'fr'},
+    {'name': 'German',     'flag': 'DE', 'code': 'de'},
+    {'name': 'Chinese',    'flag': 'CN', 'code': 'zh'},
+    {'name': 'Arabic',     'flag': 'AR', 'code': 'ar'},
+    {'name': 'Hindi',      'flag': 'IN', 'code': 'hi'},
+    {'name': 'Portuguese', 'flag': 'PT', 'code': 'pt'},
+    {'name': 'Indonesian', 'flag': 'ID', 'code': 'id'},
+    {'name': 'Malay',      'flag': 'MY', 'code': 'ms'},
+    {'name': 'Thai',       'flag': 'TH', 'code': 'th'},
+    {'name': 'Vietnamese', 'flag': 'VN', 'code': 'vi'},
   ];
 
   Locale get locale {
@@ -5723,7 +5723,7 @@ class _PhoneEntryState extends State<_PhoneEntry> {
                   final c = kCountries[i];
                   return ListTile(
                     dense: true,
-                    leading: Text(c['flag'] as String, style: const TextStyle(fontSize: 22)),
+                    leading: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: const Color(0xFF0288D1).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)), child: Text(c['flag'] as String, style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.bold, color: const Color(0xFF0288D1), letterSpacing: 0.5))),
                     title: Text(c['name'] as String, style: TextStyle(color: tp.textPrimary, fontSize: tp.fs(13))),
                     trailing: Text(c['code'] as String, style: TextStyle(color: tp.textSecondary, fontSize: tp.fs(12))),
                     selected: c['code'] == _code,
@@ -5760,7 +5760,7 @@ class _PhoneEntryState extends State<_PhoneEntry> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(country['flag'] as String, style: const TextStyle(fontSize: 18)),
+                    Text(country['flag'] as String, style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.bold, color: const Color(0xFF0288D1))),
                     const SizedBox(width: 4),
                     Text(_code, style: TextStyle(color: tp.textPrimary, fontSize: tp.fs(13), fontWeight: FontWeight.w600)),
                     Icon(Icons.arrow_drop_down, color: tp.iconColor, size: 16),
@@ -6675,6 +6675,31 @@ Widget _sSubToggle(bool val, void Function(bool) onChange) => Transform.scale(
   ),
 );
 
+Widget _comingSoonBadge() => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+  decoration: BoxDecoration(
+    color: Colors.orange.withValues(alpha: 0.12),
+    borderRadius: BorderRadius.circular(8),
+    border: Border.all(color: Colors.orange.withValues(alpha: 0.4)),
+  ),
+  child: const Text('Soon', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.orange, letterSpacing: 0.3)),
+);
+
+Widget _comingSoonBanner(ThemeProvider tp, String message) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+  decoration: BoxDecoration(
+    color: Colors.orange.withValues(alpha: 0.07),
+    borderRadius: BorderRadius.circular(12),
+    border: Border.all(color: Colors.orange.withValues(alpha: 0.25)),
+  ),
+  child: Row(children: [
+    const Icon(Icons.info_outline_rounded, color: Colors.orange, size: 16),
+    const SizedBox(width: 8),
+    Expanded(child: Text(message, style: TextStyle(fontSize: tp.fs(12), color: Colors.orange.shade700))),
+  ]),
+);
+
+
 // -- 1. NOTIFICATION SETTINGS ---------------------------------
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -6776,6 +6801,13 @@ class NotificationSettingsScreen extends StatefulWidget {
 class _NotificationSettingsScreenState extends State<NotificationSettingsScreen> {
   late final VoidCallback _listener;
   StreamSubscription<double>? _volSub;
+
+  bool _pushEnabled = true;
+  bool _emailEnabled = false;
+  bool _smsEnabled = false;
+  int _alertFreq = 0;
+  static const _freqLabels = ['Instant', 'Every 1 hour', 'Daily digest'];
+  static const _freqSubtitles = ['Notify as soon as an event occurs', 'Bundle alerts and send every hour', 'Send a daily summary each morning'];
 
   @override
   void initState() {
@@ -6927,6 +6959,62 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
               trailing: selected ? Icon(Icons.check_rounded, color: Colors.purple, size: 18) : null,
               onTap: () { tp.update(() => tp.alarmSoundIndex = e.key); setState(() {}); },
               showDivider: e.key < ThemeProvider.alarmSoundLabels.length - 1,
+            );
+          }),
+        ]),
+
+        const SizedBox(height: 24),
+        Text('NOTIFICATION METHODS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 4),
+        _comingSoonBanner(tp, 'Email and SMS delivery coming in a future update.'),
+        const SizedBox(height: 10),
+        _sSubCard(tp, [
+          _sSubRow(tp,
+            icon: Icons.notifications_rounded,
+            label: 'Push Notification',
+            subtitle: 'In-app and device alerts',
+            iconBg: Colors.blueAccent.withValues(alpha: 0.10),
+            iconColor: Colors.blueAccent,
+            trailing: _sSubToggle(_pushEnabled, (v) => setState(() => _pushEnabled = v)),
+          ),
+          _sSubRow(tp,
+            icon: Icons.email_rounded,
+            label: 'Email',
+            subtitle: 'Coming soon - alerts sent to your email',
+            iconBg: Colors.teal.withValues(alpha: 0.08),
+            iconColor: tp.textSecondary,
+            trailing: _comingSoonBadge(),
+            showDivider: false,
+          ),
+        ]),
+        const SizedBox(height: 8),
+        _sSubCard(tp, [
+          _sSubRow(tp,
+            icon: Icons.sms_rounded,
+            label: 'SMS',
+            subtitle: 'Coming soon - alerts sent via text message',
+            iconBg: Colors.green.withValues(alpha: 0.08),
+            iconColor: tp.textSecondary,
+            trailing: _comingSoonBadge(),
+            showDivider: false,
+          ),
+        ]),
+
+        const SizedBox(height: 24),
+        Text('ALERT FREQUENCY', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
+        _sSubCard(tp, [
+          ..._freqLabels.asMap().entries.map((e) {
+            final selected = _alertFreq == e.key;
+            return _sSubRow(tp,
+              icon: selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+              label: _freqLabels[e.key],
+              subtitle: _freqSubtitles[e.key],
+              iconBg: selected ? Colors.indigo.withValues(alpha: 0.15) : Colors.indigo.withValues(alpha: 0.08),
+              iconColor: selected ? Colors.indigo : tp.textSecondary,
+              trailing: selected ? const Icon(Icons.check_rounded, color: Colors.indigo, size: 18) : null,
+              onTap: () => setState(() => _alertFreq = e.key),
+              showDivider: e.key < _freqLabels.length - 1,
             );
           }),
         ]),
@@ -12016,7 +12104,7 @@ class _MedsScreenState extends State<MedsScreen>
             ),
             const SizedBox(height: 16),
             Text(
-              'No completed medicines',
+              'No completed medicines yet',
               style: TextStyle(
                 fontSize: tp.fs(16),
                 color: tp.textPrimary,
@@ -12025,7 +12113,7 @@ class _MedsScreenState extends State<MedsScreen>
             ),
             const SizedBox(height: 6),
             Text(
-              'Medicines you mark as done will appear here',
+              'Medicines you mark as done will appear here.\nCompleted medicines are archived by month.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: tp.fs(13),
@@ -12500,7 +12588,7 @@ class _MedsScreenState extends State<MedsScreen>
                         Text(
                           _searchQuery.isNotEmpty
                               ? 'No results found'
-                              : 'No medicines yet',
+                               : 'No medicines added yet',
                           style: TextStyle(
                             fontSize: tp.fs(16),
                             color: tp.textSecondary,
@@ -12511,7 +12599,7 @@ class _MedsScreenState extends State<MedsScreen>
                         Text(
                           _searchQuery.isNotEmpty
                               ? 'Try a different search term'
-                              : 'Tap + to add your first medicine',
+                               : 'Tap the + button to add your first medicine and start tracking your health.',
                           style: TextStyle(
                             fontSize: tp.fs(13),
                             color: tp.textSecondary.withValues(alpha: 0.7),
@@ -14548,18 +14636,18 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
 //////////////////////////////////////////////////////////////
 
 const List<Map<String, dynamic>> kCountries = [
-  {'flag': '', 'code': '+63', 'name': 'Philippines', 'digits': 10},
-  {'flag': '', 'code': '+1', 'name': 'United States', 'digits': 10},
-  {'flag': '', 'code': '+44', 'name': 'United Kingdom', 'digits': 10},
-  {'flag': '', 'code': '+81', 'name': 'Japan', 'digits': 10},
-  {'flag': '', 'code': '+82', 'name': 'South Korea', 'digits': 9},
-  {'flag': '', 'code': '+65', 'name': 'Singapore', 'digits': 8},
-  {'flag': '', 'code': '+60', 'name': 'Malaysia', 'digits': 9},
-  {'flag': '', 'code': '+62', 'name': 'Indonesia', 'digits': 10},
-  {'flag': '', 'code': '+61', 'name': 'Australia', 'digits': 9},
-  {'flag': '', 'code': '+1', 'name': 'Canada', 'digits': 10},
-  {'flag': '', 'code': '+91', 'name': 'India', 'digits': 10},
-  {'flag': '', 'code': '+86', 'name': 'China', 'digits': 11},
+  {'flag': 'PH', 'code': '+63', 'name': 'Philippines', 'digits': 10},
+  {'flag': 'US', 'code': '+1',  'name': 'United States', 'digits': 10},
+  {'flag': 'GB', 'code': '+44', 'name': 'United Kingdom', 'digits': 10},
+  {'flag': 'JP', 'code': '+81', 'name': 'Japan', 'digits': 10},
+  {'flag': 'KR', 'code': '+82', 'name': 'South Korea', 'digits': 9},
+  {'flag': 'SG', 'code': '+65', 'name': 'Singapore', 'digits': 8},
+  {'flag': 'MY', 'code': '+60', 'name': 'Malaysia', 'digits': 9},
+  {'flag': 'ID', 'code': '+62', 'name': 'Indonesia', 'digits': 10},
+  {'flag': 'AU', 'code': '+61', 'name': 'Australia', 'digits': 9},
+  {'flag': 'CA', 'code': '+1',  'name': 'Canada', 'digits': 10},
+  {'flag': 'IN', 'code': '+91', 'name': 'India', 'digits': 11},
+  {'flag': 'CN', 'code': '+86', 'name': 'China', 'digits': 11},
 ];
 
 Widget _buildPasswordStrength(String password) {
@@ -14694,10 +14782,10 @@ class _PhoneFieldWidget extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    country['flag'] as String,
-                    style: const TextStyle(fontSize: 20),
-                  ),
+                  Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: const Color(0xFF0288D1).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)), child: Text(country['flag'] as String, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0288D1), letterSpacing: 0.5))),
+
+
+
                   const SizedBox(width: 4),
                   Text(
                     countryCode,
@@ -14765,10 +14853,10 @@ class _PhoneFieldWidget extends StatelessWidget {
               ...(kCountries.map(
                 (c) => ListTile(
                   dense: true,
-                  leading: Text(
-                    c['flag'] as String,
-                    style: const TextStyle(fontSize: 22),
-                  ),
+                  leading: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: const Color(0xFF0288D1).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)), child: Text(c['flag'] as String, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0288D1), letterSpacing: 0.5))),
+
+
+
                   title: Text(
                     c['name'] as String,
                     style: TextStyle(color: tp.textPrimary, fontSize: 14),
