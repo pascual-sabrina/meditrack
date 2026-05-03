@@ -725,22 +725,8 @@ void _showAppLockSheetStandalone(BuildContext context) {
         tp: tp,
         mode: mode,
         parentSetSheet: parentSetSheet,
-        onSaved: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(children: [
-                const Icon(Icons.lock_rounded, color: Colors.white, size: 18),
-                const SizedBox(width: 10),
-                Text('${mode == 1 ? 4 : 8}-digit PIN saved. App lock is ON.',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-              ]),
-              backgroundColor: Colors.deepPurple,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        },
+        onSaved: () {},
+        screenContext: context,
       ),
     );
   }
@@ -1071,11 +1057,13 @@ class _PinSetupSheet extends StatefulWidget {
   final int mode;
   final StateSetter parentSetSheet;
   final VoidCallback onSaved;
+  final BuildContext screenContext; // screen-level context for post-pop dialogs
   const _PinSetupSheet({
     required this.tp,
     required this.mode,
     required this.parentSetSheet,
     required this.onSaved,
+    required this.screenContext,
   });
   @override
   State<_PinSetupSheet> createState() => _PinSetupSheetState();
@@ -1107,7 +1095,6 @@ class _PinSetupSheetState extends State<_PinSetupSheet> {
   }
 
   void _trySubmit() {
-    final tp = widget.tp;
     if (!_showConfirm) {
       if (_pinCtrl.text.length == _pinLength) {
         setState(() { _showConfirm = true; _errorMsg = null; });
@@ -1119,70 +1106,60 @@ class _PinSetupSheetState extends State<_PinSetupSheet> {
       }
     } else {
       if (_confirmCtrl.text == _pinCtrl.text) {
+        final tp = widget.tp;
         tp.update(() {
           tp.appLockMode = widget.mode;
           tp.appLockPin = _pinCtrl.text;
         });
-        widget.parentSetSheet(() {});
-        // Show success dialog, then close the sheet when user taps OK
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (dialogCtx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 8),
-                Container(
-                  width: 64, height: 64,
-                  decoration: BoxDecoration(
-                    color: Colors.deepPurple.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.lock_rounded, color: Colors.deepPurple, size: 32),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'App Lock Enabled',
-                  style: TextStyle(
-                    fontSize: tp.fs(17),
-                    fontWeight: FontWeight.bold,
-                    color: tp.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your $_pinLength-digit PIN has been saved.\nApp lock is now active.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: tp.fs(13),
-                    color: tp.textSecondary,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.deepPurple,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        // Close the sheet first, then show the success dialog on the screen behind
+        Navigator.of(context).pop();
+        Future.delayed(const Duration(milliseconds: 300), () {
+          showDialog(
+            context: widget.screenContext,
+            barrierDismissible: false,
+            builder: (dialogCtx) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 8),
+                  Container(
+                    width: 64, height: 64,
+                    decoration: BoxDecoration(
+                      color: Colors.deepPurple.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
                     ),
-                    onPressed: () {
-                      Navigator.of(dialogCtx).pop(); // close dialog
-                      Navigator.of(context).pop();   // close PIN sheet
-                    },
-                    child: Text('Got it', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold)),
+                    child: const Icon(Icons.lock_rounded, color: Colors.deepPurple, size: 32),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  Text('App Lock Enabled',
+                      style: TextStyle(fontSize: tp.fs(17), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your $_pinLength-digit PIN has been saved.\nApp lock is now active.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.deepPurple,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: () => Navigator.of(dialogCtx).pop(),
+                      child: Text('Got it', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        );
+          );
+        });
       } else {
         setState(() {
           _errorMsg = 'PINs do not match. Try again.';
@@ -6353,6 +6330,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         mode: mode,
         parentSetSheet: parentSetSheet,
         onSaved: () {},
+        screenContext: context,
       ),
     );
   }
