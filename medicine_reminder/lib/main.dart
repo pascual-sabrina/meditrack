@@ -3290,40 +3290,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   static const List<String> _messages = [
-    'Hope you have a wonderful day ahead!',
-    'Stay healthy and keep smiling today.',
-    'Remember to take your medicines on time!',
-    "You're doing amazing ? keep it up! ??",
-    'Wishing you a day full of good health.',
-    'Small steps every day lead to big changes.',
-    'Stay hydrated and take care of yourself!',
-    'A healthy you is a happy you.',
-    'Today is a great day to feel your best!',
-    'Sending you positive vibes today!',
-    'Take care of your body - it is your home.',
-    "One day at a time ? you've got this!",
-    'Your health journey matters. Keep going!',
-    'Every dose on time is a win.',
-    'Breathe deep, stay calm, have a great day.',
-    'Make today count - you deserve the best!',
-    'Good health is the greatest wealth.',
-    'Believe in yourself - today is your day!',
-    "Life's better when you're feeling well! ??",
-    'Stay consistent - your future self will thank you.',
-    "You're stronger than you think. Keep shining! ?",
-    'Enjoy today to the fullest - you deserve it.',
-    'Your wellness is our priority. Have a great day!',
-    "Don't forget: rest is part of healing too. ??",
-    'Great days start with healthy habits!',
-    "We're rooting for you every step of the way.",
-    'Cherish your health - it is your greatest asset.',
-    'A little progress each day adds up to big results.',
-    'Keep going!. Every step forward counts!',
-    'Here is to a happy, healthy day ahead!',
+    '🌟 Hope you have a wonderful day ahead!',
+    '😊 Stay healthy and keep smiling today.',
+    '💊 Remember to take your medicines on time!',
+    '🚀 You\'re doing amazing — keep it up!',
+    '🌿 Wishing you a day full of good health.',
+    '👣 Small steps every day lead to big changes.',
+    '💧 Stay hydrated and take care of yourself!',
+    '❤️ A healthy you is a happy you.',
+    '✨ Today is a great day to feel your best!',
+    '🌈 Sending you positive vibes today!',
+    '🏠 Take care of your body — it is your home.',
+    '🕐 One day at a time — you\'ve got this!',
+    '🌱 Your health journey matters. Keep going!',
+    '🏆 Every dose on time is a win.',
+    '🧘 Breathe deep, stay calm, have a great day.',
+    '⭐ Make today count — you deserve the best!',
+    '💎 Good health is the greatest wealth.',
+    '💪 Believe in yourself — today is your day!',
+    '😄 Life\'s better when you\'re feeling well!',
+    '🔥 Stay consistent — your future self will thank you.',
+    '🌟 You\'re stronger than you think. Keep shining!',
+    '🎉 Enjoy today to the fullest — you deserve it.',
+    '🩺 Your wellness is our priority. Have a great day!',
+    '😴 Don\'t forget: rest is part of healing too.',
+    '🌅 Great days start with healthy habits!',
+    '🤝 We\'re rooting for you every step of the way.',
+    '💚 Cherish your health — it is your greatest asset.',
+    '📈 A little progress each day adds up to big results.',
+    '➡️ Keep going — every step forward counts!',
+    '🥂 Here\'s to a happy, healthy day ahead!',
   ];
 
   String _dailyMessage(String name) {
-    return _messages[Random().nextInt(_messages.length)];
+    // Seed with today's date so the message stays the same all day
+    final today = DateTime.now();
+    final seed = today.year * 10000 + today.month * 100 + today.day;
+    return _messages[seed % _messages.length];
   }
 
   // -- Facebook-style account menu -------------------------
