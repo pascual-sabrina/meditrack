@@ -11281,21 +11281,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   Color bg;
                   Color fg;
                   if (isSelected) {
-                    bg = Colors.blueAccent;
+                    bg = const Color(0xFF0277BD); // deep blue selection
                     fg = Colors.white;
                   } else if (isToday) {
-                    bg = Colors.blueAccent.withValues(alpha: 0.25);
-                    fg = Colors.blueAccent;
+                    bg = const Color(0xFF0277BD).withValues(alpha: 0.25);
+                    fg = const Color(0xFF4FC3F7);
                   } else if (!isFuture && adh >= 0) {
                     if (adh >= 0.75) {
-                      bg = Colors.green.withValues(alpha: 0.22);
-                      fg = Colors.greenAccent;
+                      bg = const Color(0xFF1B5E20); // dark green — Taken
+                      fg = Colors.white;
                     } else if (adh >= 0.4) {
-                      bg = Colors.orange.withValues(alpha: 0.22);
-                      fg = Colors.orangeAccent;
+                      bg = const Color(0xFFF9A825); // dark yellow — Upcoming
+                      fg = Colors.white;
                     } else {
-                      bg = Colors.red.withValues(alpha: 0.22);
-                      fg = Colors.redAccent.shade100;
+                      bg = const Color(0xFFB71C1C); // dark red — Missed
+                      fg = Colors.white;
                     }
                   } else {
                     bg = Colors.white.withValues(alpha: 0.06);
@@ -11314,12 +11314,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         borderRadius: BorderRadius.circular(8),
                         border: isToday && !isSelected
                             ? Border.all(
-                                color: Colors.blueAccent.withValues(alpha: 0.7),
+                                color: const Color(0xFF4FC3F7).withValues(alpha: 0.8),
                                 width: 1.5,
                               )
                             : isFuture && isSelected
                             ? Border.all(
-                                color: Colors.blueAccent.withValues(alpha: 0.6),
+                                color: const Color(0xFF0277BD).withValues(alpha: 0.6),
                                 width: 1,
                               )
                             : null,
@@ -11346,7 +11346,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               height: 4,
                               margin: const EdgeInsets.only(top: 2),
                               decoration: BoxDecoration(
-                                color: Colors.blueAccent.withValues(alpha: 0.5),
+                                color: const Color(0xFFFFD54F).withValues(alpha: 0.6),
                                 shape: BoxShape.circle,
                               ),
                             )
@@ -11373,11 +11373,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _legendDot(Colors.green, 'Good'),
+                  _legendDot(const Color(0xFF1B5E20), 'Taken'),
                   const SizedBox(width: 14),
-                  _legendDot(Colors.orange, 'Partial'),
+                  _legendDot(const Color(0xFFF9A825), 'Upcoming'),
                   const SizedBox(width: 14),
-                  _legendDot(Colors.redAccent, 'Missed'),
+                  _legendDot(const Color(0xFFB71C1C), 'Missed'),
                 ],
               ),
             ],
@@ -11407,7 +11407,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         width: 10,
         height: 10,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.7),
+          color: color,
           shape: BoxShape.circle,
         ),
       ),
