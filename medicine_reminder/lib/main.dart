@@ -4102,16 +4102,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final allMeds = MedicineStore.medicines.where((m) => m.isActive).toList()
       ..sort((a, b) => a.time.compareTo(b.time));
 
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _loadTodayLogs(),
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _loadTodayData(),
       builder: (context, snapshot) {
-        final logs = snapshot.data ?? [];
+        final data = snapshot.data ?? {'logs': <Map<String, dynamic>>[], 'snoozed': <String>{}};
+        final logs = data['logs'] as List<Map<String, dynamic>>;
+        final snoozedNames = data['snoozed'] as Set<String>;
         final now = DateTime.now();
         final nowMins = now.hour * 60 + now.minute;
         final activeMeds = allMeds.where((med) {
           final medMins = _toMins(med.time);
-          if (logs.any((l) => l['medicine_name'] == med.name)) return false;
-          if (medMins < nowMins && (nowMins - medMins) > 60) return false;
+          // Exclude if taken today
+          if (logs.any((l) => l['medicine_name'] == med.name && l['status'] == 'taken')) return false;
+          // Exclude if past and not snoozed (missed)
+          if (medMins < nowMins && (nowMins - medMins) > 60 && !snoozedNames.contains(med.name)) return false;
           return true;
         }).toList();
 
@@ -4341,7 +4345,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                child: _buildTodaysMedicineList(tp, allMeds, logs, nowMins),
+                child: _buildTodaysMedicineList(tp, allMeds, logs, nowMins, snoozedNames: snoozedNames),
               ),
             ),
 
@@ -4353,22 +4357,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // -- HELPER: load today logs ------------------------------
-  Future<List<Map<String, dynamic>>> _loadTodayLogs() async {
+  // -- HELPER: load today logs + snoozed actions ----------
+  Future<Map<String, dynamic>> _loadTodayData() async {
     final me = UserDatabase.currentUser;
-    if (me == null) return [];
+    if (me == null) return {'logs': <Map<String, dynamic>>[], 'snoozed': <String>{}};
     try {
       final today = DateTime.now();
       final startOfDay = DateTime(today.year, today.month, today.day);
       final endOfDay = startOfDay.add(const Duration(days: 1));
-      final rows = await supabase
+
+      // Fetch today's medicine logs (with status)
+      final logRows = await supabase
           .from('medicine_logs')
-          .select('medicine_name, taken_at')
+          .select('medicine_name, taken_at, status')
           .eq('user_email', me.email.toLowerCase())
           .gte('taken_at', startOfDay.toIso8601String())
           .lt('taken_at', endOfDay.toIso8601String());
-      return List<Map<String, dynamic>>.from(rows as List);
-    } catch (_) { return []; }
+      final logs = List<Map<String, dynamic>>.from(logRows as List);
+
+      // Fetch today's snoozed medicine names from patient_alarm_actions
+      final snoozedRows = await supabase
+          .from('patient_alarm_actions')
+          .select('medicine_name, action')
+          .eq('patient_email', me.email.toLowerCase())
+          .gte('acted_at', startOfDay.toIso8601String())
+          .lt('acted_at', endOfDay.toIso8601String());
+      final snoozedNames = <String>{};
+      for (final row in (snoozedRows as List)) {
+        final action = row['action'] as String? ?? '';
+        if (action.startsWith('snoozed_')) {
+          snoozedNames.add(row['medicine_name'] as String? ?? '');
+        }
+      }
+
+      return {'logs': logs, 'snoozed': snoozedNames};
+    } catch (_) {
+      return {'logs': <Map<String, dynamic>>[], 'snoozed': <String>{}};
+    }
   }
 
   int _toMins(String time) {
@@ -4386,24 +4411,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (_) { return 0; }
   }
 
-  // -- HELPER: full medicine list with Taken/Missed/Upcoming -
+  // -- HELPER: full medicine list with Taken/Missed/Upcoming/Snoozed -
   Widget _buildTodaysMedicineList(
     ThemeProvider tp,
     List<Medicine> medicines,
     List<Map<String, dynamic>> logs,
-    int nowMins,
-  ) {
+    int nowMins, {
+    Set<String> snoozedNames = const {},
+  }) {
     return Column(
       children: medicines.map((med) {
         final medMins = _toMins(med.time);
-        final loggedToday = logs.any((l) => l['medicine_name'] == med.name);
+        // Taken: a log entry with status='taken' exists today
+        final takenToday = logs.any((l) => l['medicine_name'] == med.name && l['status'] == 'taken');
+        // Snoozed: in patient_alarm_actions today with snoozed_ action (but not yet taken)
+        final isSnoozed = !takenToday && snoozedNames.contains(med.name);
         Color statusColor;
         String statusLabel;
         IconData statusIcon;
-        if (!med.isActive || loggedToday) {
+        if (!med.isActive || takenToday) {
           statusColor = const Color(0xFF1B5E20);
           statusLabel = 'Taken';
           statusIcon = Icons.check_circle_rounded;
+        } else if (isSnoozed) {
+          statusColor = const Color(0xFFF57F17);
+          statusLabel = 'Snoozed';
+          statusIcon = Icons.snooze_rounded;
         } else if (medMins < nowMins && (nowMins - medMins) > 60) {
           statusColor = const Color(0xFFB71C1C);
           statusLabel = 'Missed';
@@ -11759,14 +11792,29 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
                                                       )),
                                                       const SizedBox(width: 12),
                                                       Expanded(child: ElevatedButton(
-                                                        onPressed: () {
+                                                        onPressed: () async {
                                                           Navigator.pop(context);
+                                                          // Update current user
                                                           UserDatabase.currentUser = acc;
-                                                          themeProvider.loadSettings(); // reload lock for this account
-                                                          Navigator.of(context).pushAndRemoveUntil(
-                                                            MaterialPageRoute(builder: (_) => const DashboardScreen()),
-                                                            (route) => false,
-                                                          );
+                                                          await themeProvider.loadSettings(); // reload lock for this account
+                                                          // Persist the new session
+                                                          final prefs = await SharedPreferences.getInstance();
+                                                          await prefs.setString('session_email', acc.email.toLowerCase());
+                                                          await prefs.setString('session_role', acc.role);
+                                                          // Load this account's medicines
+                                                          try {
+                                                            final meds = await fetchMedicines(acc.email.toLowerCase());
+                                                            MedicineStore.medicines.clear();
+                                                            MedicineStore.medicines.addAll(meds);
+                                                          } catch (_) {
+                                                            MedicineStore.medicines.clear();
+                                                          }
+                                                          if (context.mounted) {
+                                                            Navigator.of(context).pushAndRemoveUntil(
+                                                              MaterialPageRoute(builder: (_) => const DashboardScreen()),
+                                                              (route) => false,
+                                                            );
+                                                          }
                                                         },
                                                         style: ElevatedButton.styleFrom(
                                                           backgroundColor: Colors.teal,
@@ -12709,7 +12757,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: LinearProgressIndicator(
-                        value: logs.isEmpty ? 0 : taken / logs.length,
+                        value: logs.isEmpty ? 0.0 : taken / logs.length,
                         minHeight: 8,
                         backgroundColor: tp.glassBorder,
                         valueColor: AlwaysStoppedAnimation<Color>(

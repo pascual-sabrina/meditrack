@@ -1411,6 +1411,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
   late final VoidCallback _themeListener;
   List<_GuardianAlert> _alerts = [];
   List<Map<String, dynamic>> _accessRequests = [];
+  List<Map<String, dynamic>> _activityFeed = [];
   bool _loading = true;
 
   @override
@@ -1442,11 +1443,13 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
       } catch (_) {}
     }
 
-    // Load medication alerts
+    // Load medication alerts + activity feed
     final patients = await _loadGuardianPatients();
     final List<_GuardianAlert> alerts = [];
+    final List<Map<String, dynamic>> activity = [];
     final now = DateTime.now();
     final nowMins = now.hour * 60 + now.minute;
+    final since24h = now.subtract(const Duration(hours: 24)).toIso8601String();
 
     for (final p in patients) {
       final email = p['patient_email'] as String;
@@ -1454,18 +1457,64 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
       final meds = await _loadPatientMeds(email);
       final logs = await _loadPatientLogs(email, days: 1);
 
+      // Fetch recent patient alarm actions (last 24 h) for activity feed
+      try {
+        final actionRows = await supabase
+            .from('patient_alarm_actions')
+            .select()
+            .eq('patient_email', email.toLowerCase())
+            .gte('acted_at', since24h)
+            .order('acted_at', ascending: false);
+        for (final row in (actionRows as List)) {
+          activity.add(Map<String, dynamic>.from(row as Map));
+        }
+      } catch (_) {}
+
+      // Build set of medicine names that have been snoozed (but not yet taken)
+      // so we can mark them as "pending" rather than "missed"
+      final snoozedMedNames = <String>{};
+      try {
+        final snoozeRows = await supabase
+            .from('patient_alarm_actions')
+            .select('medicine_name, action')
+            .eq('patient_email', email.toLowerCase())
+            .gte('acted_at', since24h);
+        for (final row in (snoozeRows as List)) {
+          final action = row['action'] as String? ?? '';
+          final medName = row['medicine_name'] as String? ?? '';
+          if (action.startsWith('snoozed_')) snoozedMedNames.add(medName);
+        }
+      } catch (_) {}
+
       int missedToday = 0;
       for (final med in meds) {
         if (med['is_active'] != true) continue;
         final timeStr = med['time'] as String? ?? '';
         final medName = med['name'] as String? ?? '';
         final medMins = _GuardianDashboardScreenState._toMins(timeStr);
-        final loggedToday = logs.any((l) => l['medicine_name'] == medName);
+        final loggedToday = logs.any((l) => l['medicine_name'] == medName && l['status'] == 'taken');
+        final isSnoozed = snoozedMedNames.contains(medName);
+
         if (!loggedToday && medMins < nowMins && (medMins - nowMins + 1440) % 1440 > 60) {
-          missedToday++;
-          final overdueMins = nowMins - medMins;
-          if (overdueMins >= 30) {
-            alerts.add(_GuardianAlert(patientName: name, message: '$name  -  "${med['name']}" not taken after ${overdueMins}min', severity: _AlertSeverity.high, time: now));
+          if (isSnoozed) {
+            // Snoozed — show as medium (pending), not missed
+            alerts.add(_GuardianAlert(
+              patientName: name,
+              message: '$name  -  "${med['name']}" snoozed, pending',
+              severity: _AlertSeverity.medium,
+              time: now,
+            ));
+          } else {
+            missedToday++;
+            final overdueMins = nowMins - medMins;
+            if (overdueMins >= 30) {
+              alerts.add(_GuardianAlert(
+                patientName: name,
+                message: '$name  -  "${med['name']}" not taken after ${overdueMins}min',
+                severity: _AlertSeverity.high,
+                time: now,
+              ));
+            }
           }
         }
         final pillCount = med['pill_count'] as int? ?? 0;
@@ -1479,7 +1528,19 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
     }
 
     alerts.sort((a, b) => b.severity.index.compareTo(a.severity.index));
-    if (mounted) setState(() { _alerts = alerts; _accessRequests = requests; _loading = false; });
+    // Sort activity newest first
+    activity.sort((a, b) {
+      final ta = DateTime.tryParse(a['acted_at'] as String? ?? '') ?? DateTime(0);
+      final tb = DateTime.tryParse(b['acted_at'] as String? ?? '') ?? DateTime(0);
+      return tb.compareTo(ta);
+    });
+
+    if (mounted) setState(() {
+      _alerts = alerts;
+      _accessRequests = requests;
+      _activityFeed = activity;
+      _loading = false;
+    });
   }
 
   Future<void> _respondToRequest(Map<String, dynamic> req, bool accept) async {
@@ -1536,7 +1597,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
       ),
       Expanded(child: _loading
           ? const Center(child: CircularProgressIndicator())
-          : (totalCount == 0)
+          : (totalCount == 0 && _activityFeed.isEmpty)
               ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.check_circle_outline_rounded, size: 56, color: const Color(0xFF1B5E20).withValues(alpha: 0.5)),
                   const SizedBox(height: 16),
@@ -1613,6 +1674,16 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                         ],
                       ],
                       // -- Medication alerts --------------------
+                      if (_alerts.isNotEmpty && _accessRequests.isEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(children: [
+                            const Icon(Icons.warning_amber_rounded, size: 14, color: Color(0xFFB71C1C)),
+                            const SizedBox(width: 6),
+                            Text('MEDICATION ALERTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: const Color(0xFFB71C1C), letterSpacing: 0.8)),
+                          ]),
+                        ),
+                      ],
                       ..._alerts.map((alert) {
                         final color = alert.severity == _AlertSeverity.high ? const Color(0xFFB71C1C) : const Color(0xFFF57F17);
                         final icon = alert.severity == _AlertSeverity.high ? Icons.error_rounded : Icons.warning_amber_rounded;
@@ -1631,10 +1702,92 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                           ]),
                         );
                       }),
+                      // -- Patient activity feed ----------------
+                      if (_activityFeed.isNotEmpty) ...[
+                        if (_alerts.isNotEmpty || _accessRequests.isNotEmpty) const SizedBox(height: 4),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(children: [
+                            const Icon(Icons.history_rounded, size: 14, color: Color(0xFF0288D1)),
+                            const SizedBox(width: 6),
+                            Text('PATIENT ACTIVITY', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: const Color(0xFF0288D1), letterSpacing: 0.8)),
+                          ]),
+                        ),
+                        ..._activityFeed.map((item) => _buildActivityCard(tp, item)),
+                      ],
                     ],
                   ),
                 )),
     ]));
+  }
+
+  Widget _buildActivityCard(ThemeProvider tp, Map<String, dynamic> item) {
+    final action = item['action'] as String? ?? '';
+    final medName = item['medicine_name'] as String? ?? '';
+    final patientName = item['patient_name'] as String? ?? '';
+    final actedAt = DateTime.tryParse(item['acted_at'] as String? ?? '') ?? DateTime.now();
+    final isTaken = action == 'taken';
+    final isSnoozed = action.startsWith('snoozed_');
+
+    String snoozeMinutes = '';
+    if (isSnoozed) {
+      final match = RegExp(r'snoozed_(\d+)m').firstMatch(action);
+      snoozeMinutes = match?.group(1) ?? '';
+    }
+
+    String message;
+    if (isTaken) {
+      message = '$patientName has taken $medName.';
+    } else if (isSnoozed && snoozeMinutes.isNotEmpty) {
+      message = '$patientName snoozed $medName for $snoozeMinutes minute${snoozeMinutes == '1' ? '' : 's'}.';
+    } else {
+      message = item['detail'] as String? ?? '$patientName performed action on $medName.';
+    }
+
+    final color = isTaken ? const Color(0xFF1B5E20) : const Color(0xFFF57F17);
+    final icon = isTaken ? Icons.check_circle_rounded : Icons.snooze_rounded;
+
+    final diff = DateTime.now().difference(actedAt);
+    String timeLabel;
+    if (diff.inMinutes < 1) {
+      timeLabel = 'Just now';
+    } else if (diff.inMinutes < 60) {
+      timeLabel = '${diff.inMinutes}m ago';
+    } else if (diff.inHours < 24) {
+      timeLabel = '${diff.inHours}h ago';
+    } else {
+      timeLabel = DateFormat('MMM d, h:mm a').format(actedAt);
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(children: [
+        Container(
+          width: 40, height: 40,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+          child: Icon(icon, color: color, size: 20.0),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(message, style: TextStyle(fontSize: tp.fs(13.0), fontWeight: FontWeight.w600, color: tp.textPrimary, height: 1.4)),
+          const SizedBox(height: 3),
+          Row(children: [
+            Icon(isTaken ? Icons.task_alt_rounded : Icons.pending_rounded, size: 11.0, color: color),
+            const SizedBox(width: 4),
+            Text(
+              isTaken ? 'Completed  ·  $timeLabel' : 'Pending  ·  $timeLabel',
+              style: TextStyle(fontSize: tp.fs(11.0), color: color, fontWeight: FontWeight.w500),
+            ),
+          ]),
+        ])),
+      ]),
+    );
   }
 }
 
@@ -2623,6 +2776,7 @@ class _PatientAlertsTab extends StatefulWidget {
 
 class _PatientAlertsTabState extends State<_PatientAlertsTab> {
   List<_GuardianAlert> _alerts = [];
+  List<Map<String, dynamic>> _activityFeed = [];
   bool _loading = true;
 
   @override
@@ -2634,48 +2788,180 @@ class _PatientAlertsTabState extends State<_PatientAlertsTab> {
     final logs = await _loadPatientLogs(widget.patientEmail, days: 1);
     final now = DateTime.now();
     final nowMins = now.hour * 60 + now.minute;
+    final since24h = now.subtract(const Duration(hours: 24)).toIso8601String();
     final List<_GuardianAlert> alerts = [];
+    List<Map<String, dynamic>> activity = [];
+
+    // Fetch activity feed for this patient
+    try {
+      final rows = await supabase
+          .from('patient_alarm_actions')
+          .select()
+          .eq('patient_email', widget.patientEmail.toLowerCase())
+          .gte('acted_at', since24h)
+          .order('acted_at', ascending: false);
+      activity = List<Map<String, dynamic>>.from(rows as List);
+    } catch (_) {}
+
+    // Build set of snoozed medicine names (not yet taken today)
+    final snoozedMedNames = <String>{};
+    for (final row in activity) {
+      final action = row['action'] as String? ?? '';
+      final medName = row['medicine_name'] as String? ?? '';
+      if (action.startsWith('snoozed_')) snoozedMedNames.add(medName);
+    }
+
     int missedToday = 0;
     for (final med in meds) {
       if (med['is_active'] != true) continue;
       final timeStr = med['time'] as String? ?? '';
       final medName = med['name'] as String? ?? '';
       final medMins = _GuardianDashboardScreenState._toMins(timeStr);
-      final logged = logs.any((l) => l['medicine_name'] == medName);
+      final logged = logs.any((l) => l['medicine_name'] == medName && l['status'] == 'taken');
+      final isSnoozed = snoozedMedNames.contains(medName);
+
       if (!logged && medMins < nowMins && (medMins - nowMins + 1440) % 1440 > 60) {
-        missedToday++;
-        final overdue = nowMins - medMins;
-        if (overdue >= 30) alerts.add(_GuardianAlert(patientName: widget.patientName, message: '"$medName" not taken after ${overdue}min', severity: _AlertSeverity.high, time: now));
+        if (isSnoozed) {
+          alerts.add(_GuardianAlert(
+            patientName: widget.patientName,
+            message: '"$medName" snoozed, pending',
+            severity: _AlertSeverity.medium,
+            time: now,
+          ));
+        } else {
+          missedToday++;
+          final overdue = nowMins - medMins;
+          if (overdue >= 30) alerts.add(_GuardianAlert(patientName: widget.patientName, message: '"$medName" not taken after ${overdue}min', severity: _AlertSeverity.high, time: now));
+        }
       }
       final pillCount = med['pill_count'] as int? ?? 0;
       if (pillCount > 0 && pillCount <= 5) alerts.add(_GuardianAlert(patientName: widget.patientName, message: 'Low supply: "$medName" ($pillCount pills left)', severity: _AlertSeverity.medium, time: now));
     }
     if (missedToday >= 2) alerts.insert(0, _GuardianAlert(patientName: widget.patientName, message: 'Missed $missedToday dose${missedToday > 1 ? 's' : ''} today', severity: _AlertSeverity.high, time: now));
-    if (mounted) setState(() { _alerts = alerts; _loading = false; });
+    if (mounted) setState(() { _alerts = alerts; _activityFeed = activity; _loading = false; });
+  }
+
+  Widget _buildActivityCard(ThemeProvider tp, Map<String, dynamic> item) {
+    final action = item['action'] as String? ?? '';
+    final medName = item['medicine_name'] as String? ?? '';
+    final patientName = item['patient_name'] as String? ?? widget.patientName;
+    final actedAt = DateTime.tryParse(item['acted_at'] as String? ?? '') ?? DateTime.now();
+    final isTaken = action == 'taken';
+    final isSnoozed = action.startsWith('snoozed_');
+
+    String snoozeMinutes = '';
+    if (isSnoozed) {
+      final match = RegExp(r'snoozed_(\d+)m').firstMatch(action);
+      snoozeMinutes = match?.group(1) ?? '';
+    }
+
+    String message;
+    if (isTaken) {
+      message = '$patientName has taken $medName.';
+    } else if (isSnoozed && snoozeMinutes.isNotEmpty) {
+      message = '$patientName snoozed $medName for $snoozeMinutes minute${snoozeMinutes == '1' ? '' : 's'}.';
+    } else {
+      message = item['detail'] as String? ?? '$patientName performed action on $medName.';
+    }
+
+    final color = isTaken ? const Color(0xFF1B5E20) : const Color(0xFFF57F17);
+    final icon = isTaken ? Icons.check_circle_rounded : Icons.snooze_rounded;
+
+    final diff = DateTime.now().difference(actedAt);
+    String timeLabel;
+    if (diff.inMinutes < 1) {
+      timeLabel = 'Just now';
+    } else if (diff.inMinutes < 60) {
+      timeLabel = '${diff.inMinutes}m ago';
+    } else if (diff.inHours < 24) {
+      timeLabel = '${diff.inHours}h ago';
+    } else {
+      timeLabel = DateFormat('MMM d, h:mm a').format(actedAt);
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(children: [
+        Container(
+          width: 38, height: 38,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+          child: Icon(icon, color: color, size: 18),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(message, style: TextStyle(fontSize: tp.fs(13.0), fontWeight: FontWeight.w600, color: tp.textPrimary, height: 1.4)),
+          const SizedBox(height: 3),
+          Row(children: [
+            Icon(isTaken ? Icons.task_alt_rounded : Icons.pending_rounded, size: 11.0, color: color),
+            const SizedBox(width: 4),
+            Text(
+              isTaken ? 'Completed  ·  $timeLabel' : 'Pending  ·  $timeLabel',
+              style: TextStyle(fontSize: tp.fs(11.0), color: color, fontWeight: FontWeight.w500),
+            ),
+          ]),
+        ])),
+      ]),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
     if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_alerts.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.check_circle_outline_rounded, size: 48, color: const Color(0xFF1B5E20).withValues(alpha: 0.5)), const SizedBox(height: 10), Text('No alerts', style: TextStyle(color: tp.textSecondary))]));
-    return ListView.separated(
+    if (_alerts.isEmpty && _activityFeed.isEmpty) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.check_circle_outline_rounded, size: 48, color: const Color(0xFF1B5E20).withValues(alpha: 0.5)),
+        const SizedBox(height: 10),
+        Text('No alerts', style: TextStyle(color: tp.textSecondary)),
+      ]));
+    }
+    return ListView(
       padding: const EdgeInsets.all(16),
-      itemCount: _alerts.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (_, i) {
-        final a = _alerts[i];
-        final c = a.severity == _AlertSeverity.high ? const Color(0xFFB71C1C) : const Color(0xFFF57F17);
-        return Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: c.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withValues(alpha: 0.3))),
-          child: Row(children: [
-            Container(width: 38, height: 38, decoration: BoxDecoration(color: c.withValues(alpha: 0.12), shape: BoxShape.circle), child: Icon(a.severity == _AlertSeverity.high ? Icons.error_rounded : Icons.warning_amber_rounded, color: c, size: 18)),
-            const SizedBox(width: 12),
-            Expanded(child: Text(a.message, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary, height: 1.4))),
-          ]),
-        );
-      },
+      children: [
+        // -- Alerts section --
+        if (_alerts.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              const Icon(Icons.warning_amber_rounded, size: 14, color: Color(0xFFB71C1C)),
+              const SizedBox(width: 6),
+              Text('ALERTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: const Color(0xFFB71C1C), letterSpacing: 0.8)),
+            ]),
+          ),
+          ..._alerts.map((a) {
+            final c = a.severity == _AlertSeverity.high ? const Color(0xFFB71C1C) : const Color(0xFFF57F17);
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: c.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withValues(alpha: 0.3))),
+              child: Row(children: [
+                Container(width: 38, height: 38, decoration: BoxDecoration(color: c.withValues(alpha: 0.12), shape: BoxShape.circle), child: Icon(a.severity == _AlertSeverity.high ? Icons.error_rounded : Icons.warning_amber_rounded, color: c, size: 18)),
+                const SizedBox(width: 12),
+                Expanded(child: Text(a.message, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600, color: tp.textPrimary, height: 1.4))),
+              ]),
+            );
+          }),
+        ],
+        // -- Activity feed section --
+        if (_activityFeed.isNotEmpty) ...[
+          if (_alerts.isNotEmpty) const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              const Icon(Icons.history_rounded, size: 14, color: Color(0xFF0288D1)),
+              const SizedBox(width: 6),
+              Text('RECENT ACTIVITY', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: const Color(0xFF0288D1), letterSpacing: 0.8)),
+            ]),
+          ),
+          ..._activityFeed.map((item) => _buildActivityCard(tp, item)),
+        ],
+      ],
     );
   }
 }
