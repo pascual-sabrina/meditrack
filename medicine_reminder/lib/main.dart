@@ -1183,21 +1183,29 @@ class _PinSetupSheetState extends State<_PinSetupSheet> {
       padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + MediaQuery.of(context).viewInsets.bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // Handle
-          Center(
-            child: Container(
-              width: 40, height: 4,
-              decoration: BoxDecoration(
-                color: tp.textSecondary.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(2),
-              ),
+          Container(
+            width: 40, height: 4,
+            decoration: BoxDecoration(
+              color: tp.textSecondary.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 24),
+          Container(
+            width: 64, height: 64,
+            decoration: BoxDecoration(
+              color: Colors.deepPurple.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.lock_outline_rounded, color: Colors.deepPurple, size: 30),
+          ),
+          const SizedBox(height: 16),
           Text(
             _showConfirm ? 'Confirm PIN' : 'Set $_pinLength-Digit PIN',
+            textAlign: TextAlign.center,
             style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary),
           ),
           const SizedBox(height: 6),
@@ -1205,36 +1213,40 @@ class _PinSetupSheetState extends State<_PinSetupSheet> {
             _showConfirm
                 ? 'Re-enter your PIN to confirm.'
                 : 'Enter a $_pinLength-digit PIN to lock the app.',
+            textAlign: TextAlign.center,
             style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
           // PIN dot indicators
-          AnimatedBuilder(
-            animation: activeCtrl,
-            builder: (_, __) => Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(_pinLength, (i) {
-                final filled = activeCtrl.text.length > i;
-                return Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 6),
-                  width: 16, height: 16,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: filled ? Colors.deepPurple : Colors.transparent,
-                    border: Border.all(
-                      color: Colors.deepPurple.withValues(alpha: 0.5), width: 2),
-                  ),
-                );
-              }),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: AnimatedBuilder(
+              animation: activeCtrl,
+              builder: (_, __) => Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(_pinLength, (i) {
+                  final filled = activeCtrl.text.length > i;
+                  return Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 6),
+                    width: 16, height: 16,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: filled ? Colors.deepPurple : Colors.transparent,
+                      border: Border.all(
+                        color: Colors.deepPurple.withValues(alpha: 0.5), width: 2),
+                    ),
+                  );
+                }),
+              ),
             ),
           ),
-          const SizedBox(height: 12),
-          if (_errorMsg != null)
-            Center(
-              child: Text(_errorMsg!,
-                  style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent)),
-            ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
+          if (_errorMsg != null) ...[
+            Text(_errorMsg!,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent)),
+            const SizedBox(height: 10),
+          ],
           // Single TextField — controller swaps but focus node stays constant
           TextField(
             controller: activeCtrl,
@@ -1251,15 +1263,15 @@ class _PinSetupSheetState extends State<_PinSetupSheet> {
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
                   borderSide: BorderSide.none),
-              hintText: '•' * _pinLength,
-              hintStyle: TextStyle(color: tp.textSecondary, letterSpacing: 8),
+              hintText: List.generate(_pinLength, (_) => '•').join('  '),
+              hintStyle: TextStyle(color: tp.textSecondary, fontSize: tp.fs(18)),
             ),
             style: TextStyle(
                 color: tp.textPrimary, letterSpacing: 8, fontSize: tp.fs(20)),
             onChanged: (_) => setState(() => _errorMsg = null),
             onSubmitted: (_) => _trySubmit(),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
@@ -1358,11 +1370,17 @@ class AppLockScreen extends StatefulWidget {
 
 class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProviderStateMixin {
   final LocalAuthentication _localAuth = LocalAuthentication();
-  final TextEditingController _pinCtrl = TextEditingController();
-  String? _errorMsg;
-  bool _obscure = true;
   late final AnimationController _shakeCtrl;
   late final Animation<double> _shakeAnim;
+
+  final List<int> _entered = [];
+  String? _errorMsg;
+
+  // Lockout state
+  int _failedAttempts = 0;
+  bool _isLockedOut = false;
+  int _lockoutSecondsLeft = 0;
+  Timer? _lockoutTimer;
 
   int get _pinLength => themeProvider.appLockMode == 1 ? 4 : 8;
   bool get _isBiometric => themeProvider.appLockMode == 3;
@@ -1370,7 +1388,7 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    _shakeCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 400));
+    _shakeCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
     _shakeAnim = Tween<double>(begin: 0, end: 1).animate(
         CurvedAnimation(parent: _shakeCtrl, curve: Curves.elasticIn));
     if (_isBiometric) {
@@ -1380,8 +1398,8 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
 
   @override
   void dispose() {
-    _pinCtrl.dispose();
     _shakeCtrl.dispose();
+    _lockoutTimer?.cancel();
     super.dispose();
   }
 
@@ -1403,13 +1421,57 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
     }
   }
 
-  void _tryPin() {
-    if (_pinCtrl.text.trim() == themeProvider.appLockPin) {
+  void _startLockout() {
+    _isLockedOut = true;
+    _lockoutSecondsLeft = 15;
+    _lockoutTimer?.cancel();
+    _lockoutTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
+      setState(() {
+        _lockoutSecondsLeft--;
+        if (_lockoutSecondsLeft <= 0) {
+          _isLockedOut = false;
+          _failedAttempts = 0;
+          _errorMsg = null;
+          t.cancel();
+        }
+      });
+    });
+  }
+
+  void _onDigit(int d) {
+    if (_isLockedOut || _entered.length >= _pinLength) return;
+    setState(() {
+      _entered.add(d);
+      _errorMsg = null;
+    });
+    if (_entered.length == _pinLength) {
+      Future.delayed(const Duration(milliseconds: 120), _checkPin);
+    }
+  }
+
+  void _onDelete() {
+    if (_isLockedOut || _entered.isEmpty) return;
+    setState(() => _entered.removeLast());
+  }
+
+  void _checkPin() {
+    final entered = _entered.map((d) => d.toString()).join();
+    if (entered == themeProvider.appLockPin) {
       widget.onUnlocked();
     } else {
-      _pinCtrl.clear();
       _shakeCtrl.forward(from: 0);
-      setState(() => _errorMsg = 'Incorrect PIN. Try again.');
+      _failedAttempts++;
+      setState(() {
+        _entered.clear();
+        if (_failedAttempts >= 3) {
+          _errorMsg = null;
+          _startLockout();
+        } else {
+          final remaining = 3 - _failedAttempts;
+          _errorMsg = 'Incorrect PIN. $remaining attempt${remaining == 1 ? '' : 's'} remaining.';
+        }
+      });
     }
   }
 
@@ -1434,6 +1496,7 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  // Icon
                   Container(
                     width: 80, height: 80,
                     decoration: BoxDecoration(
@@ -1445,18 +1508,19 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
                       color: Colors.deepPurple, size: 44,
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
                   Text('App Locked',
-                      style: TextStyle(fontSize: tp.fs(26), fontWeight: FontWeight.bold, color: tp.textPrimary)),
-                  const SizedBox(height: 8),
+                      style: TextStyle(fontSize: tp.fs(24), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                  const SizedBox(height: 6),
                   Text(
                     _isBiometric
                         ? 'Use your fingerprint or device PIN to unlock'
                         : 'Enter your $_pinLength-digit PIN to continue',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: tp.fs(14), color: tp.textSecondary),
+                    style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary),
                   ),
-                  const SizedBox(height: 36),
+                  const SizedBox(height: 32),
+
                   if (_isBiometric) ...[
                     GestureDetector(
                       onTap: _tryBiometric,
@@ -1470,80 +1534,135 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
                         child: const Icon(Icons.fingerprint_rounded, color: Colors.teal, size: 44),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     Text('Tap to authenticate',
                         style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
                   ] else ...[
+
+                    // Lockout banner
+                    if (_isLockedOut) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3)),
+                        ),
+                        child: Column(children: [
+                          const Icon(Icons.lock_clock_rounded, color: Colors.redAccent, size: 28),
+                          const SizedBox(height: 8),
+                          Text('Too many incorrect attempts',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.bold, color: Colors.redAccent)),
+                          const SizedBox(height: 4),
+                          Text('Try again in $_lockoutSecondsLeft second${_lockoutSecondsLeft == 1 ? '' : 's'}',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                        ]),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+
+                    // PIN dots
                     AnimatedBuilder(
                       animation: _shakeAnim,
-                      builder: (context, child) => Transform.translate(
-                        offset: Offset(_shakeCtrl.isAnimating ? 8 * (0.5 - (_shakeAnim.value - 0.5).abs()) * 10 : 0, 0),
+                      builder: (_, child) => Transform.translate(
+                        offset: Offset(_shakeCtrl.isAnimating
+                            ? 10 * (0.5 - (_shakeAnim.value - 0.5).abs()) * 10 * (1 - _shakeAnim.value)
+                            : 0, 0),
                         child: child,
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: List.generate(_pinLength, (i) {
-                          final filled = _pinCtrl.text.length > i;
-                          return Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 6),
-                            width: 16, height: 16,
+                          final filled = i < _entered.length;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            margin: const EdgeInsets.symmetric(horizontal: 8),
+                            width: 18, height: 18,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: filled ? Colors.deepPurple : Colors.transparent,
-                              border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.5), width: 2),
+                              color: filled
+                                  ? Colors.deepPurple
+                                  : Colors.deepPurple.withValues(alpha: 0.15),
+                              border: Border.all(
+                                color: filled
+                                    ? Colors.deepPurple
+                                    : Colors.deepPurple.withValues(alpha: 0.4),
+                                width: 2,
+                              ),
                             ),
                           );
                         }),
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    TextField(
-                      controller: _pinCtrl,
-                      keyboardType: TextInputType.number,
-                      maxLength: _pinLength,
-                      obscureText: _obscure,
-                      autofocus: true,
-                      textAlign: TextAlign.center,
-                      decoration: InputDecoration(
-                        counterText: '',
-                        filled: true,
-                        fillColor: tp.inputFill,
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                        hintText: '•' * _pinLength,
-                        hintStyle: TextStyle(color: tp.textSecondary, letterSpacing: 8),
-                        suffixIcon: IconButton(
-                          icon: Icon(_obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-                              color: tp.textSecondary),
-                          onPressed: () => setState(() => _obscure = !_obscure),
-                        ),
-                      ),
-                      style: TextStyle(color: tp.textPrimary, letterSpacing: 8, fontSize: tp.fs(20)),
-                      onChanged: (_) => setState(() => _errorMsg = null),
-                      onSubmitted: (_) => _tryPin(),
+
+                    // Error message
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      child: _errorMsg != null
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Text(_errorMsg!,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: tp.fs(12), color: Colors.redAccent)),
+                            )
+                          : const SizedBox.shrink(),
                     ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.deepPurple,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                        onPressed: _tryPin,
-                        child: Text('Unlock',
-                            style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+
+                    const SizedBox(height: 28),
+
+                    // Number pad
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 280),
+                      child: Column(
+                        children: [
+                          for (final row in [
+                            [1, 2, 3],
+                            [4, 5, 6],
+                            [7, 8, 9],
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: row.map((d) => _DialButton(
+                                  label: '$d',
+                                  onTap: _isLockedOut ? null : () => _onDigit(d),
+                                  tp: tp,
+                                )).toList(),
+                              ),
+                            ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const SizedBox(width: 72),
+                              _DialButton(label: '0', onTap: _isLockedOut ? null : () => _onDigit(0), tp: tp),
+                              SizedBox(
+                                width: 72, height: 72,
+                                child: GestureDetector(
+                                  onTap: _onDelete,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: Colors.transparent,
+                                      borderRadius: BorderRadius.circular(36),
+                                    ),
+                                    child: Icon(Icons.backspace_outlined,
+                                        color: _isLockedOut
+                                            ? tp.textSecondary.withValues(alpha: 0.3)
+                                            : tp.textSecondary,
+                                        size: 24),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                  if (_errorMsg != null) ...[
-                    const SizedBox(height: 16),
-                    Text(_errorMsg!,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: tp.fs(13), color: Colors.redAccent)),
-                  ],
+
+                  // Biometric fallback
                   if (_isBiometric && themeProvider.appLockPin.isNotEmpty) ...[
                     const SizedBox(height: 24),
                     TextButton.icon(
@@ -1563,6 +1682,54 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
                   ],
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Dial button widget for the PIN pad
+class _DialButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onTap;
+  final ThemeProvider tp;
+  const _DialButton({required this.label, required this.onTap, required this.tp});
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = onTap == null;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 72, height: 72,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: disabled
+              ? tp.isDark
+                  ? Colors.white.withValues(alpha: 0.03)
+                  : Colors.black.withValues(alpha: 0.03)
+              : tp.isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.white.withValues(alpha: 0.7),
+          boxShadow: disabled ? null : [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: tp.fs(22),
+              fontWeight: FontWeight.w600,
+              color: disabled
+                  ? tp.textSecondary.withValues(alpha: 0.3)
+                  : tp.textPrimary,
             ),
           ),
         ),
@@ -1651,8 +1818,8 @@ class _PinFallbackSheetState extends State<_PinFallbackSheet> {
                 filled: true,
                 fillColor: tp.inputFill,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                hintText: '•' * widget.pinLength,
-                hintStyle: TextStyle(color: tp.textSecondary, letterSpacing: 8),
+                hintText: List.generate(widget.pinLength, (_) => '•').join('  '),
+                hintStyle: TextStyle(color: tp.textSecondary, fontSize: tp.fs(18)),
               ),
               style: TextStyle(color: tp.textPrimary, letterSpacing: 8, fontSize: tp.fs(20)),
               onChanged: (_) => setState(() => _error = null),
