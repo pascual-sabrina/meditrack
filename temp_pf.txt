@@ -1,0 +1,52 @@
+﻿class _ProfileField extends StatelessWidget {
+  final ThemeProvider tp;
+  final String label;
+  final TextEditingController ctrl;
+  final String hint;
+  final IconData icon;
+  final String suffix;
+  final TextInputType keyboard;
+  final bool upperCase;
+  final bool sentences;
+  final int maxLines;
+
+  const _ProfileField({
+    required this.tp,
+    required this.label,
+    required this.ctrl,
+    required this.hint,
+    required this.icon,
+    required this.keyboard,
+    this.suffix = '',
+    this.upperCase = false,
+    this.sentences = false,
+    this.maxLines = 1,
+  });
+
+  List<TextInputFormatter> get _formatters {
+    if (upperCase) return [UpperCaseTextFormatter()];
+    if (sentences) return [CapitalizeSentencesFormatter()];
+    return [CapitalizeWordsFormatter()];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Label row
+          Row(
+            children: [
+              Icon(icon, size: 11, color: tp.textSecondary),
+              const SizedBox(width: 5),
+              Text(
+                label.toUpperCase(),
+                style: TextStyle(
+                  fontSize: tp.fs(9),
+                  fontWeight: FontWeight.w700,
+                  color: tp.textSecondary,
+                  letterSpacing: 0.8,
+                ),
+           

@@ -1,0 +1,109 @@
+﻿class _EmergencyContactSheet extends StatefulWidget {
+  final UserAccount user;
+  final VoidCallback onSaved;
+  const _EmergencyContactSheet({required this.user, required this.onSaved});
+  @override
+  State<_EmergencyContactSheet> createState() => _EmergencyContactSheetState();
+}
+
+class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
+  late final VoidCallback _themeListener;
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _relCtrl;
+  late final TextEditingController _phoneCtrl;
+  String _countryCode = '+63';
+  List<Map<String, dynamic>> _guardians = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.user.emergencyName);
+    _relCtrl = TextEditingController(text: widget.user.emergencyRelationship);
+    final saved = widget.user.emergencyPhone;
+    final spaceIdx = saved.indexOf(' ');
+    if (spaceIdx > 0 && saved.startsWith('+')) {
+      _countryCode = saved.substring(0, spaceIdx);
+      _phoneCtrl = TextEditingController(text: saved.substring(spaceIdx + 1));
+    } else {
+      _phoneCtrl = TextEditingController(text: saved);
+    }
+    _themeListener = () { if (mounted) setState(() {}); };
+    themeProvider.addListener(_themeListener);
+    _loadGuardians();
+  }
+
+  Future<void> _loadGuardians() async {
+    final me = UserDatabase.currentUser;
+    if (me == null) return;
+    try {
+      final rows = await supabase
+          .from('guardian_connections')
+          .select('guardian_name, guardian_email')
+          .eq('patient_email', me.email.toLowerCase())
+          .eq('status', 'accepted');
+      // Fetch phone numbers for each guardian from users table
+      final List<Map<String, dynamic>> enriched = [];
+      for (final r in rows as List) {
+        final email = r['guardian_email'] as String? ?? '';
+        String phone = '';
+        try {
+          final u = await supabase.from('users').select('phone').eq('email', email).limit(1);
+          if ((u as List).isNotEmpty) phone = u[0]['phone'] ?? '';
+        } catch (_) {}
+        enriched.add({...r, 'phone': phone});
+      }
+      if (mounted) setState(() => _guardians = enriched);
+    } catch (_) {}
+  }
+
+  void _autofillFromGuardian(Map<String, dynamic> g) {
+    final name = g['guardian_name'] as String? ?? '';
+    final phone = g['phone'] as String? ?? '';
+    _nameCtrl.text = name;
+    // Parse phone into code + number
+    final spaceIdx = phone.indexOf(' ');
+    if (spaceIdx > 0 && phone.startsWith('+')) {
+      setState(() => _countryCode = phone.substring(0, spaceIdx));
+      _phoneCtrl.text = phone.substring(spaceIdx + 1);
+    } else {
+      _phoneCtrl.text = phone;
+    }
+    // Relationship left for user to fill
+  }
+
+  @override
+  void dispose() {
+    themeProvider.removeListener(_themeListener);
+    _nameCtrl.dispose();
+    _relCtrl.dispose();
+    _phoneCtrl.dispose();
+    super.dispose();
+  }
+
+  void _save() async {
+    widget.user.emergencyName = _nameCtrl.text.trim();
+    widget.user.emergencyRelationship = _relCtrl.text.trim();
+    final num = _phoneCtrl.text.trim();
+    widget.user.emergencyPhone = num.isEmpty ? '' : '$_countryCode $num';
+    try {
+      await supabase.from('users').update({
+        'emergency_name':         widget.user.emergencyName,
+        'emergency_relationship': widget.user.emergencyRelationship,
+        'emergency_phone':        widget.user.emergencyPhone,
+      }).eq('email', widget.user.email.toLowerCase()).eq('role', widget.user.role);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Save failed: $e'), backgroundColor: Colors.redAccent),
+        );
+        return;
+      }
+    }
+    if (mounted) Navigator.pop(context);
+    widget.onSaved();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    return Padding(

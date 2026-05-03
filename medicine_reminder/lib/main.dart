@@ -485,8 +485,13 @@ Future<void> addMedicineToSupabase(Medicine med) async {
   if ((map['user_email'] == null || (map['user_email'] as String).isEmpty) &&
       UserDatabase.currentUser != null) {
     map['user_email'] = UserDatabase.currentUser!.email.toLowerCase();
+    med.userEmail = UserDatabase.currentUser!.email.toLowerCase();
   }
   await supabase.from('medicines').insert(map);
+  // Sync in-memory store immediately so UI reflects the new medicine
+  if (!MedicineStore.medicines.any((m) => m.id == med.id)) {
+    MedicineStore.medicines.add(med);
+  }
 }
 
 /// Update the is_taken_from_device flag ? called when hardware/prototype syncs
@@ -3220,7 +3225,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _loadProfilePhoto() async {
     final user = UserDatabase.currentUser;
-    if (user == null || user.photoUrl.isEmpty) return;
+    if (user == null || user.photoUrl.isEmpty) {
+      if (mounted && _profileImageBytes != null) {
+        setState(() => _profileImageBytes = null);
+      }
+      return;
+    }
     try {
       final uid = supabase.auth.currentUser?.id;
       final folder = (uid != null && uid.isNotEmpty)
@@ -6350,8 +6360,32 @@ class _EditBasicInfoSheetState extends State<_EditBasicInfoSheet> {
         'phone':      widget.user.phone,
       }).eq('email', widget.user.email.toLowerCase()).eq('role', widget.user.role);
 
-      if (mounted) Navigator.pop(context);
-      widget.onSaved();
+      // Ensure global currentUser reference is in sync
+      if (UserDatabase.currentUser?.email.toLowerCase() == widget.user.email.toLowerCase() &&
+          UserDatabase.currentUser?.role == widget.user.role) {
+        UserDatabase.currentUser!.firstName = widget.user.firstName;
+        UserDatabase.currentUser!.lastName  = widget.user.lastName;
+        UserDatabase.currentUser!.phone     = widget.user.phone;
+      }
+
+      if (mounted) {
+        Navigator.pop(context);
+        widget.onSaved();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 10),
+              const Text('Name and phone saved.',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            ]),
+            backgroundColor: const Color(0xFF0288D1),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e'), backgroundColor: Colors.redAccent));
     } finally {
@@ -6583,6 +6617,57 @@ class _HealthInfoSheetState extends State<_HealthInfoSheet> {
 
   String _stripUnit(String val, String unit) => val.replaceAll(unit, '').trim();
 
+  void _save() async {
+    final w = _weightCtrl.text.trim();
+    final h = _heightCtrl.text.trim();
+    widget.user.weight = w.isNotEmpty ? '$w kg' : '';
+    widget.user.height = h.isNotEmpty ? '$h cm' : '';
+    widget.user.bloodType = _bloodCtrl.text.trim().toUpperCase();
+    widget.user.allergies = _allergiesCtrl.text.trim();
+    try {
+      await supabase.from('users').update({
+        'weight':     widget.user.weight,
+        'height':     widget.user.height,
+        'blood_type': widget.user.bloodType,
+        'allergies':  widget.user.allergies,
+      }).eq('email', widget.user.email.toLowerCase()).eq('role', widget.user.role);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Save failed: $e'), backgroundColor: Colors.redAccent),
+        );
+        return;
+      }
+    }
+    // Ensure global currentUser reference is in sync
+    if (UserDatabase.currentUser?.email.toLowerCase() == widget.user.email.toLowerCase() &&
+        UserDatabase.currentUser?.role == widget.user.role) {
+      UserDatabase.currentUser!.weight    = widget.user.weight;
+      UserDatabase.currentUser!.height    = widget.user.height;
+      UserDatabase.currentUser!.bloodType = widget.user.bloodType;
+      UserDatabase.currentUser!.allergies = widget.user.allergies;
+    }
+
+    if (mounted) {
+      Navigator.pop(context);
+      widget.onSaved();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(children: [
+            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+            const SizedBox(width: 10),
+            const Text('Health info saved.',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+          ]),
+          backgroundColor: const Color(0xFF0288D1),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -6608,32 +6693,6 @@ class _HealthInfoSheetState extends State<_HealthInfoSheet> {
     _bloodCtrl.dispose();
     _allergiesCtrl.dispose();
     super.dispose();
-  }
-
-  void _save() async {
-    final w = _weightCtrl.text.trim();
-    final h = _heightCtrl.text.trim();
-    widget.user.weight = w.isNotEmpty ? '$w kg' : '';
-    widget.user.height = h.isNotEmpty ? '$h cm' : '';
-    widget.user.bloodType = _bloodCtrl.text.trim().toUpperCase();
-    widget.user.allergies = _allergiesCtrl.text.trim();
-    try {
-      await supabase.from('users').update({
-        'weight':     widget.user.weight,
-        'height':     widget.user.height,
-        'blood_type': widget.user.bloodType,
-        'allergies':  widget.user.allergies,
-      }).eq('email', widget.user.email.toLowerCase()).eq('role', widget.user.role);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Save failed: $e'), backgroundColor: Colors.redAccent),
-        );
-        return;
-      }
-    }
-    if (mounted) Navigator.pop(context);
-    widget.onSaved();
   }
 
   @override
@@ -6825,29 +6884,97 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
     super.dispose();
   }
 
-  void _save() async {
-    widget.user.emergencyName = _nameCtrl.text.trim();
-    widget.user.emergencyRelationship = _relCtrl.text.trim();
-    final num = _phoneCtrl.text.trim();
-    widget.user.emergencyPhone = num.isEmpty ? '' : '$_countryCode $num';
-    try {
-      await supabase.from('users').update({
-        'emergency_name':         widget.user.emergencyName,
-        'emergency_relationship': widget.user.emergencyRelationship,
-        'emergency_phone':        widget.user.emergencyPhone,
-      }).eq('email', widget.user.email.toLowerCase()).eq('role', widget.user.role);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Save failed: $e'), backgroundColor: Colors.redAccent),
-        );
-        return;
-      }
+  // ── validation state ──────────────────────────────────────────────────────
+  String? _nameError;
+  String? _relError;
+  String? _phoneError;
+  bool _saving = false;
+
+  bool _validate() {
+    final name  = _nameCtrl.text.trim();
+    final rel   = _relCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    String? ne, re, pe;
+
+    if (name.isEmpty) {
+      ne = 'Contact name is required.';
+    } else if (name.length < 2) {
+      ne = 'Name must be at least 2 characters.';
     }
-    if (mounted) Navigator.pop(context);
-    widget.onSaved();
+
+    if (rel.isEmpty) {
+      re = 'Relationship is required (e.g. Mother, Spouse).';
+    }
+
+    if (phone.isEmpty) {
+      pe = 'Phone number is required.';
+    } else if (!RegExp(r'^\d{7,15}$').hasMatch(phone)) {
+      pe = 'Enter a valid phone number (digits only, 7-15 digits).';
+    }
+
+    setState(() { _nameError = ne; _relError = re; _phoneError = pe; });
+    return ne == null && re == null && pe == null;
   }
 
+  void _save() async {
+    if (!_validate()) return;
+    setState(() => _saving = true);
+
+    final name  = _nameCtrl.text.trim();
+    final rel   = _relCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    final fullPhone = '$_countryCode $phone';
+
+    try {
+      await supabase.from('users').update({
+        'emergency_name':         name,
+        'emergency_relationship': rel,
+        'emergency_phone':        fullPhone,
+      }).eq('email', widget.user.email.toLowerCase()).eq('role', widget.user.role);
+
+      // Update in-memory user immediately so UI reflects change
+      widget.user.emergencyName         = name;
+      widget.user.emergencyRelationship = rel;
+      widget.user.emergencyPhone        = fullPhone;
+
+      if (mounted) {
+        Navigator.pop(context);
+        widget.onSaved();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 10),
+              const Text('Emergency contact saved.',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            ]),
+            backgroundColor: Colors.orange,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(children: [
+              const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Save failed: $e',
+                  style: const TextStyle(color: Colors.white))),
+            ]),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
@@ -7042,10 +7169,16 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
                       tp: tp,
                       label: 'Contact Person',
                       ctrl: _nameCtrl,
-                      hint: 'e.g. Maria Santos',
+                      hint: 'e.g. Gwen Teves',
                       icon: Icons.person_pin_rounded,
                       keyboard: TextInputType.name,
+                      onChanged: (_) { if (_nameError != null) setState(() => _nameError = null); },
                     ),
+                    if (_nameError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6, left: 4),
+                        child: Text(_nameError!, style: TextStyle(fontSize: tp.fs(11), color: Colors.redAccent)),
+                      ),
                     _ProfileField(
                       tp: tp,
                       label: 'Relationship',
@@ -7053,7 +7186,13 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
                       hint: 'e.g. Mother, Spouse',
                       icon: Icons.people_alt_outlined,
                       keyboard: TextInputType.text,
+                      onChanged: (_) { if (_relError != null) setState(() => _relError = null); },
                     ),
+                    if (_relError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6, left: 4),
+                        child: Text(_relError!, style: TextStyle(fontSize: tp.fs(11), color: Colors.redAccent)),
+                      ),
                     // Phone with country picker
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -7087,7 +7226,13 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
                             countryCode: _countryCode,
                             onCountryChanged: (c) =>
                                 setState(() => _countryCode = c),
+                            onChanged: (_) { if (_phoneError != null) setState(() => _phoneError = null); },
                           ),
+                          if (_phoneError != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4, left: 4),
+                              child: Text(_phoneError!, style: TextStyle(fontSize: tp.fs(11), color: Colors.redAccent)),
+                            ),
                         ],
                       ),
                     ),
@@ -7100,17 +7245,21 @@ class _EmergencyContactSheetState extends State<_EmergencyContactSheet> {
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: _save,
+                  onPressed: _saving ? null : _save,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.orange,
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor: Colors.orange.withValues(alpha: 0.6),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
                     elevation: 0,
                   ),
-                  child: Text(
+                  child: _saving
+                      ? const SizedBox(width: 20, height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : Text(
                     'Save',
                     style: TextStyle(
                       fontSize: tp.fs(15),
@@ -7198,6 +7347,7 @@ class _ProfileField extends StatelessWidget {
   final bool upperCase;
   final bool sentences;
   final int maxLines;
+  final void Function(String)? onChanged;
 
   const _ProfileField({
     required this.tp,
@@ -7210,6 +7360,7 @@ class _ProfileField extends StatelessWidget {
     this.upperCase = false,
     this.sentences = false,
     this.maxLines = 1,
+    this.onChanged,
   });
 
   List<TextInputFormatter> get _formatters {
@@ -7270,6 +7421,7 @@ class _ProfileField extends StatelessWidget {
                       color: tp.textPrimary,
                       fontWeight: FontWeight.w500,
                     ),
+                    onChanged: onChanged,
                     decoration: InputDecoration(
                       hintText: hint,
                       hintStyle: TextStyle(
@@ -8798,7 +8950,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _loadProfilePhoto() async {
     final user = UserDatabase.currentUser;
-    if (user == null || user.photoUrl.isEmpty) return;
+    if (user == null || user.photoUrl.isEmpty) {
+      // Photo was deleted â€” clear local bytes so UI shows initials
+      if (mounted && _profileImageBytes != null) {
+        setState(() => _profileImageBytes = null);
+      }
+      return;
+    }
     try {
       final uid = supabase.auth.currentUser?.id;
       final String folder;
@@ -8810,7 +8968,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final fileName = '$folder/avatar.jpg';
       final response = await supabase.storage.from('avatars').download(fileName);
       if (mounted) setState(() => _profileImageBytes = response);
-    } catch (_) {}
+    } catch (_) {
+      // Download failed â€” clear stale bytes
+      if (mounted && _profileImageBytes != null) {
+        setState(() => _profileImageBytes = null);
+      }
+    }
   }
 
   @override
@@ -8956,7 +9119,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final user = UserDatabase.currentUser;
       if (user != null) {
         user.photoUrl = '';
-        supabase.from('users').update({'photo_url': null}).eq('email', user.email.toLowerCase()).eq('role', user.role);
+        themeProvider.notifyListeners(); // triggers dashboard rebuild to clear avatar
+        try {
+          await supabase.from('users')
+              .update({'photo_url': null})
+              .eq('email', user.email.toLowerCase())
+              .eq('role', user.role);
+          // Also delete from storage (best-effort)
+          try {
+            final uid = supabase.auth.currentUser?.id;
+            final folder = (uid != null && uid.isNotEmpty)
+                ? uid
+                : user.email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+            await supabase.storage.from('avatars').remove(['$folder/avatar.jpg']);
+          } catch (_) {}
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(children: [
+                  const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+                  const SizedBox(width: 10),
+                  const Text('Profile photo removed.',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                ]),
+                backgroundColor: Colors.redAccent,
+                behavior: SnackBarBehavior.floating,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Failed to remove photo: $e'),
+                backgroundColor: Colors.redAccent,
+              ),
+            );
+          }
+        }
       }
       return;
     }
@@ -9800,7 +10002,23 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
                     child: ElevatedButton(
                       onPressed: () {
                         Navigator.pop(context);
-                        setState(() => UserDatabase.removeFromDevice(acc));
+                        setState(() {
+                          UserDatabase.removeFromDevice(acc);
+                        });
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Row(children: [
+                              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+                              const SizedBox(width: 10),
+                              Text('${acc.firstName} removed from this device.',
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                            ]),
+                            backgroundColor: Colors.orange,
+                            behavior: SnackBarBehavior.floating,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            duration: const Duration(seconds: 3),
+                          ),
+                        );
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.orange,
@@ -9959,19 +10177,27 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        setState(() {});
 
         if (isCurrent) {
-          // Deleted the active account ? go to login
+          // Deleted the active account â€” go to login
           Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(builder: (_) => const AuthScreen()),
             (route) => false,
           );
         } else {
+          // Rebuild list immediately â€” account is already removed from loggedInAccounts
+          setState(() {});
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('${acc.firstName}\'s account has been deleted.'),
+              content: Row(children: [
+                const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+                const SizedBox(width: 10),
+                Text('${acc.firstName}\'s account has been deleted.',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              ]),
               backgroundColor: Colors.green,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               duration: const Duration(seconds: 3),
             ),
           );
@@ -9982,8 +10208,15 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Delete failed: $e'),
+            content: Row(children: [
+              const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Delete failed: $e',
+                  style: const TextStyle(color: Colors.white))),
+            ]),
             backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             duration: const Duration(seconds: 4),
           ),
         );
@@ -15514,10 +15747,12 @@ class _PhoneFieldWidget extends StatelessWidget {
   final TextEditingController controller;
   final String countryCode;
   final ValueChanged<String> onCountryChanged;
+  final ValueChanged<String>? onChanged;
   const _PhoneFieldWidget({
     required this.controller,
     required this.countryCode,
     required this.onCountryChanged,
+    this.onChanged,
   });
 
   @override
@@ -15571,6 +15806,7 @@ class _PhoneFieldWidget extends StatelessWidget {
               keyboardType: TextInputType.phone,
               maxLength: country['digits'] as int,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: onChanged,
               style: TextStyle(color: tp.textPrimary),
               decoration: InputDecoration(
                 hintText: countryCode == '+63'

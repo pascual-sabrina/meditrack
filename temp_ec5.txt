@@ -1,0 +1,62 @@
+﻿ite,
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                name,
+                                                style: TextStyle(
+                                                  fontSize: tp.fs(13),
+                                                  color: tp.textPrimary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                Icons.arrow_forward_rounded,
+                                                size: 14,
+                                                color: Colors.orange.withValues(alpha: 0.7),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    _ProfileField(
+                      tp: tp,
+                      label: 'Contact Person',
+                      ctrl: _nameCtrl,
+                      hint: 'e.g. Maria Santos',
+                      icon: Icons.person_pin_rounded,
+                      keyboard: TextInputType.name,
+                    ),
+                    _ProfileField(
+                      tp: tp,
+                      label: 'Relationship',
+                      ctrl: _relCtrl,
+                      hint: 'e.g. Mother, Spouse',
+                      icon: Icons.people_alt_outlined,
+                      keyboard: TextInputType.text,
+                    ),
+                    // Phone with country picker
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.phone_outlined,
+                                size:

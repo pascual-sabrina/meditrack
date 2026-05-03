@@ -1,0 +1,29 @@
+﻿   ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          // Input box
+          Container(
+            decoration: BoxDecoration(
+              color: tp.inputFill,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: tp.glassBorder,
+                width: tp.glassBorderWidth,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: ctrl,
+                    keyboardType: keyboard,
+                    maxLines: maxLines,
+                    textCapitalization: sentences
+                        ? TextCapitalization.sentences
+                        : upperCase
+                        ? TextCapitalization.none
+                        : TextCapitalization.words,
+                    inputFormatters: _formatters,
+                    style: TextStyle(
+              

@@ -1,0 +1,17 @@
+﻿  void _save() async {
+    widget.user.emergencyName = _nameCtrl.text.trim();
+    widget.user.emergencyRelationship = _relCtrl.text.trim();
+    final num = _phoneCtrl.text.trim();
+    widget.user.emergencyPhone = num.isEmpty ? '' : '$_countryCode $num';
+    try {
+      await supabase.from('users').update({
+        'emergency_name':         widget.user.emergencyName,
+        'emergency_relationship': widget.user.emergencyRelationship,
+        'emergency_phone':        widget.user.emergencyPhone,
+      }).eq('email', widget.user.email.toLowerCase()).eq('role', widget.user.role);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Save failed: $e'), backgroundColor: Colors.redAccent),
+        );
+        r

@@ -1,4 +1,4 @@
-// ignore_for_file: use_build_context_synchronously
+﻿// ignore_for_file: use_build_context_synchronously
 part of 'main.dart';
 
 // -----------------------------------------------------------------------------
@@ -88,15 +88,27 @@ class _GuardianAvatarWidgetState extends State<_GuardianAvatarWidget> {
     if (picked == null) return;
 
     final bytes = await picked.readAsBytes();
-    final folder = user.email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+    // Use UID-based folder to match the download path in the profile screen
+    final uid = supabase.auth.currentUser?.id;
+    final folder = (uid != null && uid.isNotEmpty)
+        ? uid
+        : user.email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
     try {
-      await supabase.storage.from('avatars').uploadBinary('$folder/avatar.jpg', bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
+      await supabase.storage.from('avatars').uploadBinary(
+        '$folder/avatar.jpg', bytes,
+        fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'),
+      );
       final url = supabase.storage.from('avatars').getPublicUrl('$folder/avatar.jpg');
-      await supabase.from('users').update({'photo_url': url}).eq('email', user.email.toLowerCase()).eq('role', user.role);
+      await supabase.from('users').update({'photo_url': url})
+          .eq('email', user.email.toLowerCase())
+          .eq('role', user.role);
       user.photoUrl = url;
+      themeProvider.notifyListeners(); // refresh dashboard avatar
       if (mounted) setState(() => _bytes = bytes);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload failed: $e'), backgroundColor: Colors.redAccent));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Upload failed: $e'), backgroundColor: Colors.redAccent),
+      );
     }
   }
 

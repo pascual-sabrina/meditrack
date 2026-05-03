@@ -1,0 +1,91 @@
+﻿  // ── validation state ──────────────────────────────────────────────────────
+  String? _nameError;
+  String? _relError;
+  String? _phoneError;
+  bool _saving = false;
+
+  bool _validate() {
+    final name  = _nameCtrl.text.trim();
+    final rel   = _relCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    String? ne, re, pe;
+
+    if (name.isEmpty) {
+      ne = 'Contact name is required.';
+    } else if (name.length < 2) {
+      ne = 'Name must be at least 2 characters.';
+    }
+
+    if (rel.isEmpty) {
+      re = 'Relationship is required (e.g. Mother, Spouse).';
+    }
+
+    if (phone.isEmpty) {
+      pe = 'Phone number is required.';
+    } else if (!RegExp(r'^\d{7,15}$').hasMatch(phone)) {
+      pe = 'Enter a valid phone number (digits only, 7-15 digits).';
+    }
+
+    setState(() { _nameError = ne; _relError = re; _phoneError = pe; });
+    return ne == null && re == null && pe == null;
+  }
+
+  void _save() async {
+    if (!_validate()) return;
+    setState(() => _saving = true);
+
+    final name  = _nameCtrl.text.trim();
+    final rel   = _relCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    final fullPhone = '$_countryCode $phone';
+
+    try {
+      await supabase.from('users').update({
+        'emergency_name':         name,
+        'emergency_relationship': rel,
+        'emergency_phone':        fullPhone,
+      }).eq('email', widget.user.email.toLowerCase()).eq('role', widget.user.role);
+
+      // Update in-memory user immediately so UI reflects change
+      widget.user.emergencyName         = name;
+      widget.user.emergencyRelationship = rel;
+      widget.user.emergencyPhone        = fullPhone;
+
+      if (mounted) {
+        Navigator.pop(context);
+        widget.onSaved();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 10),
+              const Text('Emergency contact saved.',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            ]),
+            backgroundColor: Colors.orange,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(children: [
+              const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Save failed: $e',
+                  style: const TextStyle(color: Colors.white))),
+            ]),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    }
+  }
