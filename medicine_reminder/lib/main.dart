@@ -201,8 +201,9 @@ class ThemeProvider extends ChangeNotifier {
     await prefs.setBool('repeatUntilTaken', repeatUntilTaken);
     await prefs.setInt('notificationVolumeIndex', notificationVolumeIndex);
     await prefs.setInt('languageIndex', languageIndex);
-    await prefs.setInt('appLockMode', appLockMode);
-    await prefs.setString('appLockPin', appLockPin);
+    final lockKeySave = UserDatabase.currentUser?.email.toLowerCase() ?? 'guest';
+    await prefs.setInt('appLockMode_' + lockKeySave, appLockMode);
+    await prefs.setString('appLockPin_' + lockKeySave, appLockPin);
   }
 
   Future<void> loadSettings() async {
@@ -219,8 +220,9 @@ class ThemeProvider extends ChangeNotifier {
     repeatUntilTaken = prefs.getBool('repeatUntilTaken') ?? true;
     notificationVolumeIndex = prefs.getInt('notificationVolumeIndex') ?? 8;
     languageIndex = prefs.getInt('languageIndex') ?? 0;
-    appLockMode = prefs.getInt('appLockMode') ?? 0;
-    appLockPin = prefs.getString('appLockPin') ?? '';
+    final lockKeyLoad = UserDatabase.currentUser?.email.toLowerCase() ?? 'guest';
+    appLockMode = prefs.getInt('appLockMode_' + lockKeyLoad) ?? 0;
+    appLockPin = prefs.getString('appLockPin_' + lockKeyLoad) ?? '';
     notifyListeners();
   }
 
@@ -597,6 +599,7 @@ void main() async {
         UserDatabase.add(acc);
         UserDatabase.currentUser = acc;
         UserDatabase.recordLogin(acc);
+        await themeProvider.loadSettings(); // reload lock for this account
         // Load this user's medicines from Supabase
         try {
           final meds = await fetchMedicines(acc.email.toLowerCase());
@@ -2038,6 +2041,7 @@ class _AuthScreenState extends State<AuthScreen>
       UserDatabase.add(acc);
       UserDatabase.currentUser = acc;
       UserDatabase.recordLogin(acc);
+      await themeProvider.loadSettings(); // reload lock for this account
 
       // Load medicines from Supabase
       try {
@@ -3363,6 +3367,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           UserDatabase.removeFromDevice(u);
                           UserDatabase.accounts.remove(UserDatabase.key(email, role));
                           UserDatabase.currentUser = null;
+        themeProvider.appLockMode = 0; themeProvider.appLockPin = ''; // clear lock state on logout
                           MedicineStore.medicines.clear();
                           if (mounted) {
                             ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -3423,6 +3428,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         await prefs.remove('session_email');
                         await prefs.remove('session_role');
                         UserDatabase.currentUser = null;
+        themeProvider.appLockMode = 0; themeProvider.appLockPin = ''; // clear lock state on logout
                         MedicineStore.medicines.clear();
                         if (context.mounted) {
                           Navigator.of(context).pushAndRemoveUntil(
@@ -8602,6 +8608,7 @@ class _EraseAllDataScreenState extends State<EraseAllDataScreen> {
       await prefs.clear();
       
       UserDatabase.currentUser = null;
+        themeProvider.appLockMode = 0; themeProvider.appLockPin = ''; // clear lock state on logout
       MedicineStore.medicines.clear();
       
       // Navigate to auth screen
@@ -9220,6 +9227,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       UserDatabase.removeFromDevice(user);
       UserDatabase.accounts.remove(UserDatabase.key(email, role));
       UserDatabase.currentUser = null;
+        themeProvider.appLockMode = 0; themeProvider.appLockPin = ''; // clear lock state on logout
       MedicineStore.medicines.clear();
 
       if (mounted) {
@@ -9918,6 +9926,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
           UserDatabase.currentUser?.role == role;
       if (isCurrent) {
         UserDatabase.currentUser = null;
+        themeProvider.appLockMode = 0; themeProvider.appLockPin = ''; // clear lock state on logout
         MedicineStore.medicines.clear();
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('session_email');
@@ -10427,6 +10436,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
                                                         onPressed: () {
                                                           Navigator.pop(context);
                                                           UserDatabase.currentUser = acc;
+                                                          themeProvider.loadSettings(); // reload lock for this account
                                                           Navigator.of(context).pushAndRemoveUntil(
                                                             MaterialPageRoute(builder: (_) => const DashboardScreen()),
                                                             (route) => false,
