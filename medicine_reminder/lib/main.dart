@@ -4153,6 +4153,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     children: [
                       _buildThemeToggle(),
                       const SizedBox(width: 4),
+                      IconButton(
+                        icon: const Icon(Icons.bug_report_rounded),
+                        tooltip: 'Alarm Debug',
+                        onPressed: () => Navigator.push(context,
+                          MaterialPageRoute(builder: (_) => const AlarmDebugPanel())),
+                        color: tp.textSecondary,
+                        iconSize: 22,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      ),
+                      const SizedBox(width: 4),
                       GestureDetector(
                         onTap: () => _showAccountMenu(context),
                         child: _buildProfileAvatar(tp, 44),

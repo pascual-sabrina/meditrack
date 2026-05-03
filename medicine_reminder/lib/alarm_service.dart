@@ -118,6 +118,8 @@ Future<void> _scheduleNotification({
   required String body,
   required tz.TZDateTime scheduledTime,
   required String payload,
+  // Pass false for one-shot alarms (snooze). True = repeats daily at same time.
+  bool repeatDaily = true,
 }) async {
   // Respect push enabled setting
   if (!themeProvider.pushEnabled) return;
@@ -157,7 +159,9 @@ Future<void> _scheduleNotification({
     uiLocalNotificationDateInterpretation:
         UILocalNotificationDateInterpretation.absoluteTime,
     payload: payload,
-    matchDateTimeComponents: DateTimeComponents.time,
+    // Daily alarms repeat at the same time every day.
+    // Snooze alarms are one-shot — null means fire once at the exact datetime.
+    matchDateTimeComponents: repeatDaily ? DateTimeComponents.time : null,
   );
 }
 
@@ -167,23 +171,40 @@ Future<void> cancelAlarm(String medId) async {
 
 Future<void> snoozeAlarm(Medicine med, int minutes, String role) async {
   final snoozeTime = tz.TZDateTime.now(tz.local).add(Duration(minutes: minutes));
+
+  // Record snooze expiry so the in-app checker waits before re-firing
+  _snoozeUntil[med.id] = DateTime.now().add(Duration(minutes: minutes));
+
+  // Remove the fired-alarm key so the overlay can re-appear after snooze
+  final now = DateTime.now();
+  final todayKey = '${now.year}${now.month.toString().padLeft(2,'0')}${now.day.toString().padLeft(2,'0')}';
+  final medMins = _parseMins(med.time);
+  final alarmKey = '${med.id}_${todayKey}_$medMins';
+  _firedAlarms.remove(alarmKey);
+
   await _scheduleNotification(
     id: (med.id.hashCode.abs() % 100000) + 50000,
     title: '💊 Snoozed: ${med.name}',
-    body: 'Reminder snoozed for $minutes minutes',
+    body: '${med.dosage}  -  ${med.type}  (snoozed $minutes min)',
     scheduledTime: snoozeTime,
-    payload: '${med.id}|${med.name}|$role',
+    payload: '${med.id}|${med.name}|$role|snooze',
+    repeatDaily: false, // one-shot — fire exactly once when snooze expires
   );
-  _log('Snoozed ${med.name} for $minutes min');
+  _log('Snoozed ${med.name} for $minutes min — will re-fire at ${snoozeTime.toString().substring(11, 16)}');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // IN-APP ALARM CHECKER
-// Runs every 30s. Fires if medicine time is within ±3 minutes and not taken.
+// Runs every 30s. Fires at or after the scheduled time (not before).
+// Re-fires after snooze until the patient marks the medicine as taken.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Key = "medId_YYYYMMDD_HHmm"  -  reset each new day automatically via the key
+// Value = DateTime when the alarm was last fired (used to enforce snooze gap)
 final Map<String, DateTime> _firedAlarms = {};
+
+// Tracks snooze end times per medicine: key = medId, value = DateTime when snooze expires
+final Map<String, DateTime> _snoozeUntil = {};
 
 Timer startAlarmChecker(BuildContext context, String role) {
   _log('Alarm checker started for role: $role');
@@ -229,12 +250,14 @@ Future<void> _checkAndShowAlarm(BuildContext context, String role) async {
         for (final r in (medRows as List)) {
           final timeStr = r['time'] as String? ?? '';
           final medMins = _parseMins(timeStr);
-          final diff = (nowMins - medMins).abs();
+          // Positive = past due, negative = not yet due
+          final diff = nowMins - medMins;
           final alarmKey = 'g_${patientEmail}_${r['name']}_${todayKey}_$medMins';
 
           _log('  Patient $patientName med=${r['name']} time=$timeStr diff=${diff}min');
 
-          if (diff <= 3 && !_firedAlarms.containsKey(alarmKey)) {
+          // Only fire at or after the scheduled time (0 to +3 min window)
+          if (diff >= 0 && diff <= 3 && !_firedAlarms.containsKey(alarmKey)) {
             _firedAlarms[alarmKey] = now;
             _log('  → FIRING guardian alarm for ${r['name']}');
             if (context.mounted) {
@@ -306,31 +329,51 @@ Future<void> _checkAndShowAlarm(BuildContext context, String role) async {
     if (!themeProvider.medicineReminders) continue;
 
     final medMins = _parseMins(med.time);
-    final diff = (nowMins - medMins).abs();
+    // Only fire at or after the scheduled time (not before)
+    final diff = nowMins - medMins; // positive = past due, negative = not yet
     final alarmKey = '${med.id}_${todayKey}_$medMins';
 
     _log('  Med=${med.name} time=${med.time} diff=${diff}min taken=${takenNames.contains(med.name)}');
 
-    // Alert frequency: 0=Instant (±3 min), 1=Every 1 hour (fire once per hour window), 2=Daily digest (fire once at 8am)
+    // Skip if medicine is already taken today
+    if (takenNames.contains(med.name)) continue;
+
+    // Skip if currently in a snooze window
+    final snoozeExpiry = _snoozeUntil[med.id];
+    if (snoozeExpiry != null && now.isBefore(snoozeExpiry)) {
+      _log('  Snoozed until ${snoozeExpiry.toString().substring(11, 16)}, skipping');
+      continue;
+    }
+
+    // Alert frequency: 0=Instant (fire at scheduled time, ±1 min tolerance), 1=Every 1 hour, 2=Daily digest
     bool shouldFire = false;
     final freq = themeProvider.alertFrequency;
     if (freq == 0) {
-      // Instant — fire within ±3 minutes of scheduled time
-      shouldFire = diff <= 3;
+      // Instant — fire at or just after scheduled time (0 to +3 min window)
+      shouldFire = diff >= 0 && diff <= 3;
     } else if (freq == 1) {
       // Every 1 hour — fire if within the current hour window of the scheduled time
       final hourWindow = (nowMins ~/ 60) == (medMins ~/ 60);
-      shouldFire = hourWindow && diff <= 30;
+      shouldFire = hourWindow && diff >= 0 && diff <= 30;
     } else if (freq == 2) {
       // Daily digest — fire once at 8:00 AM with all medicines for the day
       shouldFire = now.hour == 8 && now.minute < 3;
     }
 
-    if (shouldFire && !takenNames.contains(med.name) && !_firedAlarms.containsKey(alarmKey)) {
-      _firedAlarms[alarmKey] = now;
-      _log('  → FIRING patient alarm for ${med.name} (freq=$freq)');
-      if (context.mounted) {
-        _showPatientAlarmOverlay(context, med);
+    if (shouldFire) {
+      // If snooze just expired, clear the fired key so the overlay shows again
+      if (snoozeExpiry != null && !now.isBefore(snoozeExpiry)) {
+        _snoozeUntil.remove(med.id);
+        _firedAlarms.remove(alarmKey);
+        _log('  Snooze expired for ${med.name}, re-arming alarm');
+      }
+
+      if (!_firedAlarms.containsKey(alarmKey)) {
+        _firedAlarms[alarmKey] = now;
+        _log('  → FIRING patient alarm for ${med.name} (freq=$freq)');
+        if (context.mounted) {
+          _showPatientAlarmOverlay(context, med);
+        }
       }
     }
   }
@@ -612,6 +655,8 @@ class _PatientAlarmDialogState extends State<_PatientAlarmDialog>
     final me = UserDatabase.currentUser;
     if (me == null) return;
     final now = DateTime.now();
+    // Clear any pending snooze for this medicine
+    _snoozeUntil.remove(widget.med.id);
     try {
       await supabase.from('medicine_logs').insert({
         'medicine_id': widget.med.id,
