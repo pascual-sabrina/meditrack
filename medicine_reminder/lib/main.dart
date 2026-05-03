@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'dart:math';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:volume_controller/volume_controller.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +22,9 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:local_auth/local_auth.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:path_provider/path_provider.dart';
 
 part 'guardian_screens.dart';
 part 'alarm_service.dart';
@@ -4312,9 +4316,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     ),
                                   ],
                                 )
-                              : Row(
+                              // Only show "All done" if at least one medicine
+                              // was actually logged as taken today
+                              : logs.any((l) => l['status'] == 'taken')
+                              ? Row(
                                   children: [
-                                    Icon(
+                                    const Icon(
                                       Icons.check_circle_rounded,
                                       color: Colors.green,
                                       size: 32,
@@ -4333,10 +4340,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                             ),
                                           ),
                                           Text(
-                                            'No more medicines remaining.',
+                                            'You\'ve taken all your medicines. Great job!',
                                             style: TextStyle(
-                                              fontSize: tp.fs(14),
+                                              fontSize: tp.fs(13),
                                               color: tp.textSecondary,
+                                              height: 1.4,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              // Medicines exist but none taken yet — new account
+                              // or data was reset
+                              : Row(
+                                  children: [
+                                    Icon(
+                                      Icons.medication_outlined,
+                                      color: tp.textSecondary.withValues(alpha: 0.5),
+                                      size: 32,
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'No medicines taken yet',
+                                            style: TextStyle(
+                                              fontSize: tp.fs(16),
+                                              fontWeight: FontWeight.bold,
+                                              color: tp.textPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            'Your medicines are scheduled. You\'ll be reminded when it\'s time.',
+                                            style: TextStyle(
+                                              fontSize: tp.fs(13),
+                                              color: tp.textSecondary,
+                                              height: 1.4,
                                             ),
                                           ),
                                         ],
@@ -5324,7 +5367,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     featureCard(
                       icon: Icons.link_rounded, color: Colors.deepPurple,
                       title: 'Share Access Link',
-                      subtitle: 'Share your email so guardians can connect to you.',
+                      subtitle: 'Share your link or QR code so guardians can connect to you.',
                       onTap: () => _showShareAccessLink(context),
                     ),
                   ]),
@@ -5443,7 +5486,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (me == null) return;
 
     final shareLink = 'meditrack://connect?patient=${Uri.encodeComponent(me.email)}';
-    final shareText = 'Connect with me on MediTrack to monitor my medications.\n\nPaste this link in the MediTrack app (Guardian tab ? Connect via Link):\n$shareLink\n\nOr enter my email manually: ${me.email}';
+    final shareText = 'Connect with me on MediTrack to monitor my medications.\n\nPaste this link in the MediTrack app (Guardian tab → Connect via Link):\n$shareLink\n\nOr enter my email manually: ${me.email}';
 
     showModalBottomSheet(
       context: context,
@@ -5511,33 +5554,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onTap: () {
                     Clipboard.setData(ClipboardData(text: shareLink));
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied!'), backgroundColor: Colors.deepPurple));
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(color: Colors.deepPurple.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                    child: Text('Copy', style: TextStyle(fontSize: tp.fs(11), color: Colors.deepPurple, fontWeight: FontWeight.w600)),
-                  ),
-                ),
-              ]),
-            ),
-            const SizedBox(height: 12),
-
-            // -- Email row ---------------------------------
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.deepPurple.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.2)),
-              ),
-              child: Row(children: [
-                const Icon(Icons.email_outlined, color: Colors.deepPurple, size: 16),
-                const SizedBox(width: 8),
-                Expanded(child: Text(me.email, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold, color: Colors.deepPurple))),
-                GestureDetector(
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: me.email));
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Email copied!'), backgroundColor: Colors.deepPurple));
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -19483,6 +19499,350 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
     }
   }
 
+  // ── PDF generation ─────────────────────────────────────────────────────────
+
+  Future<void> _downloadPdf() async {
+    final u = widget.user;
+    final now = DateTime.now();
+    final adherence = (_takenThisWeek + _missedThisWeek) == 0 ? 0.0
+        : (_takenThisWeek / (_takenThisWeek + _missedThisWeek) * 100).clamp(0.0, 100.0);
+
+    // Show progress
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Row(children: [
+        SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+        SizedBox(width: 12),
+        Text('Generating PDF…'),
+      ]),
+      duration: Duration(seconds: 10),
+      backgroundColor: Color(0xFF1565C0),
+      behavior: SnackBarBehavior.floating,
+    ));
+
+    try {
+      final pdfBytes = await _buildPdf(u, adherence, now);
+      final dir = await getTemporaryDirectory();
+      final fileName = 'MediTrack_HealthSummary_${DateFormat('yyyyMMdd_HHmm').format(now)}.pdf';
+      final file = File('${dir.path}/$fileName');
+      await file.writeAsBytes(pdfBytes);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+      // Share the file — on Android this opens the system sheet (Save / Open with)
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'application/pdf')],
+        subject: 'MediTrack Health Summary — ${u.fullName}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Failed to generate PDF: $e'),
+        backgroundColor: Colors.redAccent,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ));
+    }
+  }
+
+  Future<Uint8List> _buildPdf(UserAccount u, double adherence, DateTime now) async {
+    final pdf = pw.Document();
+
+    // ── Colour palette ──────────────────────────────────────────────────────
+    const primary  = PdfColor(0.08, 0.40, 0.75);   // #1565C0
+    const accent   = PdfColor(0.01, 0.53, 0.82);   // #0288D1
+    const green    = PdfColor(0.22, 0.56, 0.24);   // #388E3C
+    const red      = PdfColor(0.83, 0.18, 0.18);   // #D32F2F
+    const orange   = PdfColor(0.96, 0.49, 0.00);   // #F57C00
+    const bgLight  = PdfColor(0.96, 0.97, 0.98);   // #F5F7FA
+    const bgCard   = PdfColors.white;
+    const textDark = PdfColor(0.05, 0.11, 0.16);   // #0D1B2A
+    const textGrey = PdfColor(0.33, 0.43, 0.48);   // #546E7A
+    const divClr   = PdfColor(0.81, 0.85, 0.87);   // #CFD8DC
+    const headerBg = PdfColor(0.08, 0.40, 0.75);   // same as primary
+
+    final adherenceColor = adherence >= 80 ? green : adherence >= 50 ? orange : red;
+
+    // ── Reusable builders ───────────────────────────────────────────────────
+    pw.Widget sectionHeader(String title, PdfColor color) => pw.Container(
+      margin: const pw.EdgeInsets.only(top: 16, bottom: 6),
+      decoration: pw.BoxDecoration(color: bgLight),
+      child: pw.Row(children: [
+        // Left accent bar — separate container avoids borderRadius + non-uniform border conflict
+        pw.Container(width: 3, height: 28, color: color),
+        pw.SizedBox(width: 8),
+        pw.Text(title,
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: color)),
+      ]),
+    );
+
+    pw.Widget infoRow(String label, String value) => pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 3),
+      child: pw.Row(children: [
+        pw.SizedBox(width: 130,
+          child: pw.Text(label,
+            style: pw.TextStyle(fontSize: 9.5, color: textGrey))),
+        pw.Expanded(child: pw.Text(value.isEmpty ? '\u2014' : value,
+          style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: textDark))),
+      ]),
+    );
+
+    pw.Widget dividerLine() => pw.Divider(color: divClr, thickness: 0.5, height: 8);
+
+    pw.Widget statBox(String label, String value, PdfColor color) => pw.Expanded(
+      child: pw.Container(
+        margin: const pw.EdgeInsets.symmetric(horizontal: 3),
+        padding: const pw.EdgeInsets.symmetric(vertical: 10),
+        decoration: pw.BoxDecoration(
+          color: bgLight,
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+          border: pw.Border.all(color: color, width: 1),
+        ),
+        child: pw.Column(children: [
+          pw.Text(value,
+            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: color)),
+          pw.SizedBox(height: 2),
+          pw.Text(label,
+            style: pw.TextStyle(fontSize: 8, color: textGrey)),
+        ]),
+      ),
+    );
+
+    pw.Widget medRow(Map<String, dynamic> m) => pw.Container(
+      margin: const pw.EdgeInsets.only(bottom: 5),
+      padding: const pw.EdgeInsets.all(8),
+      decoration: pw.BoxDecoration(
+        color: bgCard,
+        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+        border: pw.Border.all(color: divClr, width: 0.6),
+      ),
+      child: pw.Row(children: [
+        pw.Container(
+          width: 6, height: 6,
+          decoration: const pw.BoxDecoration(color: green, shape: pw.BoxShape.circle),
+        ),
+        pw.SizedBox(width: 8),
+        pw.Expanded(child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(m['name'] as String? ?? '',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textDark)),
+            pw.Text(
+              '${m['dosage'] ?? ''}  \u00b7  ${m['type'] ?? ''}  \u00b7  ${m['time'] ?? ''}',
+              style: pw.TextStyle(fontSize: 8.5, color: textGrey)),
+            if ((m['notes'] as String? ?? '').isNotEmpty)
+              pw.Text(m['notes'] as String,
+                style: pw.TextStyle(fontSize: 8, color: textGrey,
+                  fontStyle: pw.FontStyle.italic)),
+          ],
+        )),
+      ]),
+    );
+
+    // ── Page ────────────────────────────────────────────────────────────────
+    pdf.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.symmetric(horizontal: 36, vertical: 36),
+      build: (ctx) => [
+
+        // ── Header banner (solid colour — gradients not supported) ─────────
+        pw.Container(
+          width: double.infinity,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          decoration: pw.BoxDecoration(
+            color: headerBg,
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(10)),
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text('MediTrack',
+                  style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.white)),
+                pw.Text('Health Summary Report',
+                  style: pw.TextStyle(fontSize: 11, color: PdfColors.grey300)),
+              ]),
+              pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+                pw.Text(DateFormat('MMMM d, yyyy').format(now),
+                  style: pw.TextStyle(fontSize: 9, color: PdfColors.grey300)),
+                pw.Text(DateFormat('h:mm a').format(now),
+                  style: pw.TextStyle(fontSize: 9, color: PdfColors.grey300)),
+              ]),
+            ],
+          ),
+        ),
+
+        pw.SizedBox(height: 14),
+
+        // ── Patient identity ───────────────────────────────────────────────
+        pw.Container(
+          padding: const pw.EdgeInsets.all(12),
+          decoration: pw.BoxDecoration(
+            color: bgCard,
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+            border: pw.Border.all(color: divClr, width: 0.8),
+          ),
+          child: pw.Row(children: [
+            pw.Container(
+              width: 44, height: 44,
+              decoration: const pw.BoxDecoration(color: primary, shape: pw.BoxShape.circle),
+              child: pw.Center(child: pw.Text(
+                u.firstName.isNotEmpty ? u.firstName[0].toUpperCase() : 'U',
+                style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.white),
+              )),
+            ),
+            pw.SizedBox(width: 12),
+            pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Text(u.fullName,
+                style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold,
+                  color: textDark)),
+              pw.Text(u.email,
+                style: pw.TextStyle(fontSize: 9, color: textGrey)),
+              pw.SizedBox(height: 3),
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: pw.BoxDecoration(
+                  color: bgLight,
+                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+                  border: pw.Border.all(color: accent, width: 0.8),
+                ),
+                child: pw.Text(u.role,
+                  style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold,
+                    color: accent)),
+              ),
+            ]),
+          ]),
+        ),
+
+        // ── This-week stats ────────────────────────────────────────────────
+        sectionHeader('This Week\'s Adherence', primary),
+        pw.Row(children: [
+          statBox('Taken',   '$_takenThisWeek',  green),
+          statBox('Missed',  '$_missedThisWeek', red),
+          statBox('Snoozed', '$_snoozeThisWeek', orange),
+          statBox('Rate',    '${adherence.toStringAsFixed(0)}%', adherenceColor),
+        ]),
+        pw.SizedBox(height: 8),
+
+        // Adherence bar — outer track
+        pw.Stack(children: [
+          pw.Container(
+            height: 10,
+            decoration: pw.BoxDecoration(
+              color: divClr,
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
+            ),
+          ),
+          pw.Container(
+            height: 10,
+            width: (PdfPageFormat.a4.availableWidth - 72) *
+                (adherence / 100).clamp(0.0, 1.0),
+            decoration: pw.BoxDecoration(
+              color: adherenceColor,
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
+            ),
+          ),
+        ]),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          adherence >= 80
+              ? 'Excellent adherence \u2014 keep it up!'
+              : adherence >= 50
+                  ? 'Room for improvement \u2014 try not to miss doses.'
+                  : 'Low adherence \u2014 please take your medicines on time.',
+          style: pw.TextStyle(fontSize: 8.5, color: adherenceColor,
+            fontStyle: pw.FontStyle.italic),
+        ),
+
+        // ── Personal information ───────────────────────────────────────────
+        sectionHeader('Personal Information', primary),
+        pw.Container(
+          padding: const pw.EdgeInsets.all(10),
+          decoration: pw.BoxDecoration(
+            color: bgLight,
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+          ),
+          child: pw.Column(children: [
+            infoRow('Date of Birth', u.dob),
+            dividerLine(),
+            infoRow('Gender',        u.gender),
+            dividerLine(),
+            infoRow('Phone',         u.phone),
+          ]),
+        ),
+
+        // ── Health information ─────────────────────────────────────────────
+        sectionHeader('Health Information', red),
+        pw.Container(
+          padding: const pw.EdgeInsets.all(10),
+          decoration: pw.BoxDecoration(
+            color: bgLight,
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+          ),
+          child: pw.Column(children: [
+            infoRow('Blood Type', u.bloodType),
+            dividerLine(),
+            infoRow('Weight',     u.weight.isEmpty ? '' : '${u.weight} kg'),
+            dividerLine(),
+            infoRow('Height',     u.height.isEmpty ? '' : '${u.height} cm'),
+            dividerLine(),
+            infoRow('Allergies',  u.allergies.isEmpty ? 'None' : u.allergies),
+          ]),
+        ),
+
+        // ── Active medicines ───────────────────────────────────────────────
+        sectionHeader('Active Medicines (${_meds.length})', green),
+        if (_meds.isEmpty)
+          pw.Text('No active medicines on record.',
+            style: pw.TextStyle(fontSize: 9, color: textGrey,
+              fontStyle: pw.FontStyle.italic))
+        else
+          pw.Column(children: _meds.map(medRow).toList()),
+
+        // ── Emergency contact ──────────────────────────────────────────────
+        sectionHeader('Emergency Contact', red),
+        pw.Container(
+          padding: const pw.EdgeInsets.all(10),
+          decoration: pw.BoxDecoration(
+            color: const PdfColor(1.0, 0.95, 0.95),
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+            border: pw.Border.all(color: red, width: 0.6),
+          ),
+          child: pw.Column(children: [
+            infoRow('Name',         u.emergencyName),
+            dividerLine(),
+            infoRow('Relationship', u.emergencyRelationship),
+            dividerLine(),
+            infoRow('Phone',        u.emergencyPhone),
+          ]),
+        ),
+
+        pw.SizedBox(height: 24),
+
+        // ── Footer ─────────────────────────────────────────────────────────
+        pw.Divider(color: divClr, thickness: 0.5),
+        pw.SizedBox(height: 4),
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(
+              'Generated by MediTrack \u00b7 ${DateFormat('MMM d, yyyy \u00b7 h:mm a').format(now)}',
+              style: pw.TextStyle(fontSize: 7.5, color: textGrey)),
+            pw.Text('CONFIDENTIAL \u2014 For medical use only',
+              style: pw.TextStyle(fontSize: 7.5, color: textGrey,
+                fontStyle: pw.FontStyle.italic)),
+          ],
+        ),
+      ],
+    ));
+
+    return pdf.save();
+  }
+
   Widget _glassCard(ThemeProvider tp, {required Widget child, EdgeInsets? padding}) =>
     ClipRRect(
       borderRadius: BorderRadius.circular(18),
@@ -19542,6 +19902,11 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
         ),
         centerTitle: true,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.download_rounded),
+            tooltip: 'Download PDF',
+            onPressed: _downloadPdf,
+          ),
           IconButton(
             icon: const Icon(Icons.share_rounded),
             tooltip: 'Share Summary',

@@ -1458,6 +1458,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
   List<_GuardianAlert> _alerts = [];
   List<Map<String, dynamic>> _accessRequests = [];
   List<Map<String, dynamic>> _activityFeed = [];
+  List<Map<String, dynamic>> _sosAlerts = [];
   bool _loading = true;
 
   @override
@@ -1492,9 +1493,26 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
     final patients = await _loadGuardianPatients();
     final List<_GuardianAlert> alerts = [];
     final List<Map<String, dynamic>> activity = [];
+    final List<Map<String, dynamic>> sosList = [];
     final now = DateTime.now();
     final nowMins = now.hour * 60 + now.minute;
     final since24h = now.subtract(const Duration(hours: 24)).toIso8601String();
+
+    // ── Fetch SOS alerts from connected patients ──────────────────────────
+    if (me != null) {
+      try {
+        final patientEmails = patients.map((p) => p['patient_email'] as String).toList();
+        if (patientEmails.isNotEmpty) {
+          final sosRows = await supabase
+              .from('sos_alerts')
+              .select('id, patient_email, patient_name, message, sent_at')
+              .inFilter('patient_email', patientEmails)
+              .gte('sent_at', now.subtract(const Duration(days: 7)).toIso8601String())
+              .order('sent_at', ascending: false);
+          sosList.addAll(List<Map<String, dynamic>>.from(sosRows as List));
+        }
+      } catch (_) {}
+    }
 
     for (final p in patients) {
       final email = p['patient_email'] as String;
@@ -1584,6 +1602,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
       _alerts = alerts;
       _accessRequests = requests;
       _activityFeed = activity;
+      _sosAlerts = sosList;
       _loading = false;
     });
   }
@@ -1613,7 +1632,7 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
   Widget build(BuildContext context) {
     final tp = themeProvider;
     final pendingRequestCount = _accessRequests.where((r) => (r['status'] as String? ?? '') == 'pending').length;
-    final totalCount = pendingRequestCount + _alerts.length;
+    final totalCount = pendingRequestCount + _alerts.length + _sosAlerts.length;
 
     return SafeArea(child: Column(children: [
       Padding(
@@ -1645,6 +1664,32 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     children: [
+                      // -- SOS Emergency Alerts (top priority) ----------
+                      if (_sosAlerts.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(children: [
+                            const Icon(Icons.sos_rounded, size: 14, color: Colors.redAccent),
+                            const SizedBox(width: 6),
+                            Text('SOS EMERGENCY ALERTS',
+                              style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w800,
+                                color: Colors.redAccent, letterSpacing: 0.8)),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.redAccent.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text('${_sosAlerts.length}',
+                                style: TextStyle(fontSize: tp.fs(10), color: Colors.redAccent,
+                                  fontWeight: FontWeight.bold)),
+                            ),
+                          ]),
+                        ),
+                        ..._sosAlerts.map((sos) => _buildSosCard(tp, sos)),
+                        const SizedBox(height: 4),
+                      ],
                       // -- Edit access request statuses (outgoing) ------
                       if (_accessRequests.isNotEmpty) ...[
                         Padding(
@@ -1781,6 +1826,139 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                   ),
                 )),
     ]));
+  }
+
+  Widget _buildSosCard(ThemeProvider tp, Map<String, dynamic> sos) {
+    final patientName = sos['patient_name'] as String? ?? 'Patient';
+    final patientEmail = sos['patient_email'] as String? ?? '';
+    final message = sos['message'] as String? ?? '';
+    final sentAtStr = sos['sent_at'] as String? ?? '';
+
+    DateTime? sentAt;
+    try { sentAt = DateTime.parse(sentAtStr).toLocal(); } catch (_) {}
+    final diff = sentAt != null ? DateTime.now().difference(sentAt) : null;
+    String timeLabel = '';
+    if (diff != null) {
+      if (diff.inSeconds < 60) timeLabel = 'Just now';
+      else if (diff.inMinutes < 60) timeLabel = '${diff.inMinutes}m ago';
+      else if (diff.inHours < 24) timeLabel = '${diff.inHours}h ago';
+      else timeLabel = DateFormat('MMM d, h:mm a').format(sentAt!);
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.redAccent.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.redAccent.withValues(alpha: 0.4), width: 1.5),
+        boxShadow: [BoxShadow(
+          color: Colors.redAccent.withValues(alpha: 0.08),
+          blurRadius: 12, offset: const Offset(0, 4),
+        )],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 44, height: 44,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: [Colors.redAccent, Color(0xFFB71C1C)]),
+              shape: BoxShape.circle,
+            ),
+            child: const Center(child: Icon(Icons.sos_rounded, color: Colors.white, size: 22)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(patientName,
+                style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.w800,
+                  color: tp.textPrimary))),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text('SOS', style: TextStyle(fontSize: tp.fs(10),
+                  fontWeight: FontWeight.w800, color: Colors.redAccent, letterSpacing: 1)),
+              ),
+            ]),
+            Text(timeLabel, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+          ])),
+        ]),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.redAccent.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(message,
+            style: TextStyle(fontSize: tp.fs(13), color: tp.textPrimary, height: 1.4)),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: ElevatedButton.icon(
+            onPressed: () async {
+              try {
+                final rows = await supabase
+                    .from('users').select('phone')
+                    .eq('email', patientEmail.toLowerCase()).limit(1);
+                final phone = (rows as List).isNotEmpty
+                    ? rows[0]['phone'] as String? ?? '' : '';
+                if (phone.isNotEmpty) {
+                  final uri = Uri(scheme: 'tel', path: phone);
+                  if (await canLaunchUrl(uri)) launchUrl(uri);
+                } else {
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('No phone number on file for this patient.'),
+                    backgroundColor: Colors.orange, behavior: SnackBarBehavior.floating,
+                  ));
+                }
+              } catch (_) {}
+            },
+            icon: const Icon(Icons.call_rounded, size: 16),
+            label: Text('Call', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.bold)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.green, foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              elevation: 0,
+            ),
+          )),
+          const SizedBox(width: 8),
+          Expanded(child: OutlinedButton.icon(
+            onPressed: () async {
+              final me = UserDatabase.currentUser;
+              if (me == null) return;
+              try {
+                await supabase.from('guardian_reminders').insert({
+                  'patient_email': patientEmail,
+                  'medicine_name': 'Emergency',
+                  'guardian_name': me.fullName,
+                  'message': '${me.fullName} has received your SOS and is on the way.',
+                  'sent_at': DateTime.now().toIso8601String(),
+                });
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: const Text('Response sent to patient'),
+                  backgroundColor: Colors.teal, behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ));
+              } catch (_) {}
+            },
+            icon: const Icon(Icons.reply_rounded, size: 16),
+            label: Text('Respond', style: TextStyle(fontSize: tp.fs(13))),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.redAccent,
+              side: const BorderSide(color: Colors.redAccent),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          )),
+        ]),
+      ]),
+    );
   }
 
   Widget _buildActivityCard(ThemeProvider tp, Map<String, dynamic> item) {

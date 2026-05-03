@@ -206,8 +206,15 @@ final Map<String, DateTime> _firedAlarms = {};
 // Tracks snooze end times per medicine: key = medId, value = DateTime when snooze expires
 final Map<String, DateTime> _snoozeUntil = {};
 
+// Tracks SOS alert IDs already shown to this guardian session
+final Set<int> _shownSosIds = {};
+
+// Time when the alarm service started — SOS alerts before this are silently pre-seeded
+DateTime? _alarmServiceStartTime;
+
 Timer startAlarmChecker(BuildContext context, String role) {
   _log('Alarm checker started for role: $role');
+  _alarmServiceStartTime = DateTime.now();
   _checkAndShowAlarm(context, role);
   return Timer.periodic(const Duration(seconds: 30), (_) {
     _checkAndShowAlarm(context, role);
@@ -271,6 +278,57 @@ Future<void> _checkAndShowAlarm(BuildContext context, String role) async {
             }
           }
         }
+      }
+      // ── SOS alert polling ──────────────────────────────────────────────
+      // Fetch SOS alerts from the last 12 hours for connected patients.
+      // Alerts sent BEFORE the app opened are pre-seeded silently (no popup).
+      // Alerts sent AFTER the app opened trigger the full-screen overlay.
+      try {
+        final since = DateTime.now().subtract(const Duration(hours: 12)).toIso8601String();
+        final patientEmails = patients.map((p) => p['patient_email'] as String).toList();
+        if (patientEmails.isNotEmpty) {
+          final sosRows = await supabase
+              .from('sos_alerts')
+              .select('id, patient_email, patient_name, message, sent_at')
+              .inFilter('patient_email', patientEmails)
+              .gte('sent_at', since)
+              .order('sent_at', ascending: false);
+
+          for (final sos in (sosRows as List)) {
+            final sosId = sos['id'] as int? ?? 0;
+            if (_shownSosIds.contains(sosId)) continue;
+
+            // Parse when this SOS was sent
+            DateTime? sentDt;
+            try { sentDt = DateTime.parse(sos['sent_at'] as String? ?? ''); } catch (_) {}
+
+            final startTime = _alarmServiceStartTime;
+            final isNew = startTime != null && sentDt != null &&
+                sentDt.isAfter(startTime.subtract(const Duration(seconds: 5)));
+
+            // Always mark as seen so we don't re-process
+            _shownSosIds.add(sosId);
+
+            if (isNew) {
+              // Sent after the app opened — show the full-screen overlay
+              _log('  → FIRING SOS overlay for ${sos['patient_name']} (sent $sentDt)');
+              if (context.mounted) {
+                _showSOSOverlay(
+                  context,
+                  patientName: sos['patient_name'] as String? ?? 'Patient',
+                  patientEmail: sos['patient_email'] as String? ?? '',
+                  message: sos['message'] as String? ?? '',
+                  sentAt: sos['sent_at'] as String? ?? '',
+                );
+              }
+            } else {
+              // Sent before the app opened — silently pre-seed, no popup
+              _log('  Pre-seeding old SOS id=$sosId (sent before app start)');
+            }
+          }
+        }
+      } catch (e) {
+        _log('SOS check error: $e');
       }
     } catch (e) {
       _log('Guardian check error: $e');
@@ -541,6 +599,222 @@ class _AlarmDebugPanelState extends State<AlarmDebugPanel> {
       Expanded(child: Text(value, style: TextStyle(fontSize: tp.fs(12), color: tp.textPrimary, fontWeight: FontWeight.w600))),
     ]),
   );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SOS OVERLAY  -  shown to guardians when a patient sends an SOS
+// ─────────────────────────────────────────────────────────────────────────────
+
+void _showSOSOverlay(BuildContext context, {
+  required String patientName,
+  required String patientEmail,
+  required String message,
+  required String sentAt,
+}) {
+  showGeneralDialog(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Colors.black87,
+    transitionDuration: const Duration(milliseconds: 300),
+    transitionBuilder: (_, anim, __, child) => ScaleTransition(
+      scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack), child: child),
+    pageBuilder: (ctx, _, __) => _SOSAlertDialog(
+      patientName: patientName,
+      patientEmail: patientEmail,
+      message: message,
+      sentAt: sentAt,
+    ),
+  );
+}
+
+class _SOSAlertDialog extends StatefulWidget {
+  final String patientName, patientEmail, message, sentAt;
+  const _SOSAlertDialog({
+    required this.patientName, required this.patientEmail,
+    required this.message, required this.sentAt,
+  });
+  @override
+  State<_SOSAlertDialog> createState() => _SOSAlertDialogState();
+}
+
+class _SOSAlertDialogState extends State<_SOSAlertDialog>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulse;
+  bool _calling = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 800))
+      ..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() { _pulse.dispose(); super.dispose(); }
+
+  String get _timeAgo {
+    try {
+      final dt = DateTime.parse(widget.sentAt).toLocal();
+      final diff = DateTime.now().difference(dt);
+      if (diff.inSeconds < 60) return 'Just now';
+      if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+      return DateFormat('h:mm a').format(dt);
+    } catch (_) { return ''; }
+  }
+
+  Future<void> _callPatient() async {
+    // Try to get patient phone from users table
+    setState(() => _calling = true);
+    try {
+      final rows = await supabase
+          .from('users')
+          .select('phone')
+          .eq('email', widget.patientEmail.toLowerCase())
+          .limit(1);
+      final phone = (rows as List).isNotEmpty ? rows[0]['phone'] as String? ?? '' : '';
+      if (phone.isNotEmpty) {
+        final uri = Uri(scheme: 'tel', path: phone);
+        if (await canLaunchUrl(uri)) await launchUrl(uri);
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('No phone number on file for this patient.'),
+            backgroundColor: Colors.orange,
+            behavior: SnackBarBehavior.floating,
+          ));
+        }
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _calling = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    final initials = widget.patientName.trim().split(' ')
+        .map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      child: AnimatedBuilder(
+        animation: _pulse,
+        builder: (_, __) => Container(
+          decoration: BoxDecoration(
+            color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(
+              color: Colors.redAccent.withValues(alpha: 0.4 + _pulse.value * 0.4),
+              width: 2,
+            ),
+            boxShadow: [BoxShadow(
+              color: Colors.redAccent.withValues(alpha: 0.3 + _pulse.value * 0.2),
+              blurRadius: 30 + _pulse.value * 10,
+              spreadRadius: 4,
+            )],
+          ),
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+
+            // Pulsing SOS icon
+            Container(
+              width: 90, height: 90,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.redAccent.withValues(alpha: 0.1 + _pulse.value * 0.12),
+                border: Border.all(
+                  color: Colors.redAccent.withValues(alpha: 0.5 + _pulse.value * 0.4),
+                  width: 2.5,
+                ),
+              ),
+              child: const Icon(Icons.sos_rounded, color: Colors.redAccent, size: 46),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Badge
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.redAccent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text('EMERGENCY ALERT',
+                style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w800,
+                  color: Colors.redAccent, letterSpacing: 1.2)),
+            ),
+
+            const SizedBox(height: 14),
+
+            // Patient name
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Container(
+                width: 32, height: 32,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)]),
+                  shape: BoxShape.circle,
+                ),
+                child: Center(child: Text(initials,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13))),
+              ),
+              const SizedBox(width: 8),
+              Text(widget.patientName,
+                style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.w900, color: tp.textPrimary)),
+            ]),
+
+            const SizedBox(height: 8),
+
+            Text(widget.message,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.4)),
+
+            const SizedBox(height: 6),
+
+            Text(_timeAgo,
+              style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+
+            const SizedBox(height: 24),
+
+            // Call button
+            SizedBox(width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _calling ? null : _callPatient,
+                icon: _calling
+                    ? const SizedBox(width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.call_rounded, size: 20),
+                label: Text(_calling ? 'Opening dialer…' : 'Call Patient',
+                  style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green, foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  elevation: 0,
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Dismiss
+            SizedBox(width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: tp.textSecondary,
+                  side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+                child: Text('Acknowledge & Dismiss',
+                  style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
