@@ -5580,48 +5580,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   void _showEmergencySOS(BuildContext context) {
-    final tp = themeProvider;
-    showDialog(
-      context: context,
-      builder: (_) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 72, height: 72, decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.12), shape: BoxShape.circle), child: const Icon(Icons.sos_rounded, color: Colors.redAccent, size: 38)),
-            const SizedBox(height: 16),
-            Text('Emergency SOS', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
-            const SizedBox(height: 10),
-            Text('This will alert ALL your connected guardians immediately. Continue?', textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5)),
-            const SizedBox(height: 24),
-            Row(children: [
-              Expanded(child: OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                style: OutlinedButton.styleFrom(foregroundColor: tp.textSecondary, side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)), padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14))),
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: ElevatedButton(
-                onPressed: () async {
-                  Navigator.pop(context);
-                  final me = UserDatabase.currentUser;
-                  if (me == null) return;
-                  try {
-                    await supabase.from('sos_alerts').insert({'patient_email': me.email.toLowerCase(), 'patient_name': me.fullName, 'message': '🚨 EMERGENCY: ${me.fullName} needs immediate help!', 'sent_at': DateTime.now().toIso8601String()});
-                    if (context.mounted) _showCenterDialog(context, icon: Icons.check_circle_rounded, iconColor: Colors.redAccent, title: 'SOS Sent!', message: 'All your guardians have been alerted.', onDismiss: () {});
-                  } catch (e) {
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent));
-                  }
-                },
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
-                child: Text('Send SOS', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
-              )),
-            ]),
-          ]),
-        ),
-      ),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const _EmergencySOSScreen()));
   }
 
   // -- SETTINGS PAGE ----------------------------------------
@@ -18568,8 +18527,495 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
   }
 }
 
-class _ActivityReportScreen extends StatelessWidget {
+// ─────────────────────────────────────────────────────────────────────────────
+// EMERGENCY SOS SCREEN
+// ─────────────────────────────────────────────────────────────────────────────
+class _EmergencySOSScreen extends StatefulWidget {
+  const _EmergencySOSScreen();
+  @override
+  State<_EmergencySOSScreen> createState() => _EmergencySOSScreenState();
+}
+
+class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulse;
+  bool _sending = false;
+  bool _sent = false;
+  List<Map<String, dynamic>> _guardians = [];
+  List<Map<String, dynamic>> _history = [];
+  bool _loadingGuardians = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000))
+      ..repeat(reverse: true);
+    _loadData();
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadData() async {
+    final me = UserDatabase.currentUser;
+    if (me == null) return;
+    try {
+      final guardiansRaw = await supabase
+          .from('guardian_connections')
+          .select('guardian_name, guardian_email')
+          .eq('patient_email', me.email.toLowerCase())
+          .eq('status', 'accepted');
+      final historyRaw = await supabase
+          .from('sos_alerts')
+          .select('message, sent_at')
+          .eq('patient_email', me.email.toLowerCase())
+          .order('sent_at', ascending: false)
+          .limit(5);
+      if (mounted) {
+        setState(() {
+          _guardians = List<Map<String, dynamic>>.from(guardiansRaw as List);
+          _history = List<Map<String, dynamic>>.from(historyRaw as List);
+          _loadingGuardians = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingGuardians = false);
+    }
+  }
+
+  Future<void> _sendSOS(String message) async {
+    final me = UserDatabase.currentUser;
+    if (me == null) return;
+    setState(() => _sending = true);
+    try {
+      await supabase.from('sos_alerts').insert({
+        'patient_email': me.email.toLowerCase(),
+        'patient_name': me.fullName,
+        'message': message,
+        'sent_at': DateTime.now().toIso8601String(),
+      });
+      await _loadData();
+      if (mounted) setState(() { _sending = false; _sent = true; });
+      await Future.delayed(const Duration(seconds: 3));
+      if (mounted) setState(() => _sent = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _sending = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Failed to send SOS: $e'),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ));
+      }
+    }
+  }
+
+  void _confirmSOS(String type, String message) {
+    final tp = themeProvider;
+    showDialog(
+      context: context,
+      builder: (_) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 64, height: 64,
+              decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.12), shape: BoxShape.circle),
+              child: const Icon(Icons.sos_rounded, color: Colors.redAccent, size: 34),
+            ),
+            const SizedBox(height: 14),
+            Text('Send $type Alert?', style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.bold, color: tp.textPrimary), textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            Text('This will immediately notify all ${_guardians.length} connected guardian${_guardians.length == 1 ? '' : 's'}.',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.4)),
+            const SizedBox(height: 20),
+            Row(children: [
+              Expanded(child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: tp.textSecondary,
+                  side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14))),
+              )),
+              const SizedBox(width: 10),
+              Expanded(child: ElevatedButton(
+                onPressed: () { Navigator.pop(context); _sendSOS(message); },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.redAccent, foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0,
+                ),
+                child: Text('Send Now', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+              )),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _glassCard(ThemeProvider tp, {required Widget child, EdgeInsets? padding, Color? borderColor}) =>
+    ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(
+          width: double.infinity,
+          padding: padding ?? const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: tp.glassColor,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: borderColor ?? tp.glassBorder, width: tp.glassBorderWidth),
+          ),
+          child: child,
+        ),
+      ),
+    );
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    final me = UserDatabase.currentUser;
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
+      extendBody: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: IconThemeData(color: tp.textPrimary),
+        title: Text('Emergency SOS', style: TextStyle(color: tp.textPrimary, fontWeight: FontWeight.bold, fontSize: tp.fs(18))),
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: tp.textPrimary, size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        centerTitle: true,
+      ),
+      body: Stack(
+        children: [
+          Positioned.fill(child: _buildBackground()),
+          SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              children: [
+
+                // ── Big SOS button ──────────────────────────────────────────
+                Center(
+                  child: AnimatedBuilder(
+                    animation: _pulse,
+                    builder: (_, __) => GestureDetector(
+                      onTap: _sending ? null : () {
+                        final name = me?.fullName ?? 'Patient';
+                        _confirmSOS('Emergency', '🚨 EMERGENCY: $name needs immediate help!');
+                      },
+                      child: Stack(alignment: Alignment.center, children: [
+                        // Outer pulse ring
+                        Container(
+                          width: 160 + _pulse.value * 20,
+                          height: 160 + _pulse.value * 20,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.redAccent.withValues(alpha: 0.08 + _pulse.value * 0.08),
+                          ),
+                        ),
+                        // Middle ring
+                        Container(
+                          width: 140,
+                          height: 140,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.redAccent.withValues(alpha: 0.12 + _pulse.value * 0.08),
+                            border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3 + _pulse.value * 0.3), width: 2),
+                          ),
+                        ),
+                        // Core button
+                        Container(
+                          width: 110, height: 110,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(colors: [
+                              Colors.red.shade400,
+                              Colors.redAccent.shade700,
+                            ]),
+                            boxShadow: [BoxShadow(color: Colors.redAccent.withValues(alpha: 0.5), blurRadius: 20, spreadRadius: 4)],
+                          ),
+                          child: _sending
+                              ? const Center(child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3))
+                              : _sent
+                                  ? const Icon(Icons.check_rounded, color: Colors.white, size: 48)
+                                  : const Icon(Icons.sos_rounded, color: Colors.white, size: 52),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+                Center(child: Text(
+                  _sent ? '✅ SOS Sent Successfully!' : 'Tap to send emergency alert',
+                  style: TextStyle(
+                    fontSize: tp.fs(14),
+                    fontWeight: FontWeight.w600,
+                    color: _sent ? Colors.green : tp.textSecondary,
+                  ),
+                )),
+
+                const SizedBox(height: 24),
+
+                // ── Quick action buttons ────────────────────────────────────
+                Text('Quick Actions', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary)),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: _actionButton(tp,
+                    icon: Icons.alarm_off_rounded, color: Colors.orange,
+                    label: 'Missed Dose',
+                    onTap: () {
+                      final name = me?.fullName ?? 'Patient';
+                      _confirmSOS('Missed Dose', '⚠️ MISSED DOSE: $name has missed their medication and may need assistance.');
+                    },
+                  )),
+                  const SizedBox(width: 10),
+                  Expanded(child: _actionButton(tp,
+                    icon: Icons.sick_rounded, color: Colors.purple,
+                    label: 'Feeling Unwell',
+                    onTap: () {
+                      final name = me?.fullName ?? 'Patient';
+                      _confirmSOS('Unwell', '🤒 UNWELL: $name is not feeling well and needs attention.');
+                    },
+                  )),
+                ]),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: _actionButton(tp,
+                    icon: Icons.local_hospital_rounded, color: Colors.redAccent,
+                    label: 'Need Doctor',
+                    onTap: () {
+                      final name = me?.fullName ?? 'Patient';
+                      _confirmSOS('Doctor Needed', '🏥 URGENT: $name needs to see a doctor immediately.');
+                    },
+                  )),
+                  const SizedBox(width: 10),
+                  Expanded(child: _actionButton(tp,
+                    icon: Icons.call_rounded, color: Colors.green,
+                    label: 'Call Emergency',
+                    onTap: () async {
+                      final uri = Uri(scheme: 'tel', path: '911');
+                      if (await canLaunchUrl(uri)) launchUrl(uri);
+                    },
+                  )),
+                ]),
+
+                const SizedBox(height: 20),
+
+                // ── Connected guardians ─────────────────────────────────────
+                Text('Connected Guardians (${_guardians.length})',
+                  style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary)),
+                const SizedBox(height: 10),
+                _loadingGuardians
+                    ? const Center(child: CircularProgressIndicator())
+                    : _guardians.isEmpty
+                        ? _glassCard(tp, child: Row(children: [
+                            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text('No guardians connected. Add a guardian to enable SOS alerts.',
+                              style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary))),
+                          ]))
+                        : Column(children: _guardians.map((g) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _glassCard(tp, child: Row(children: [
+                              Container(
+                                width: 40, height: 40,
+                                decoration: BoxDecoration(color: Colors.teal.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                                child: Center(child: Text(
+                                  (g['guardian_name'] as String? ?? 'G')[0].toUpperCase(),
+                                  style: const TextStyle(color: Colors.teal, fontWeight: FontWeight.bold, fontSize: 18),
+                                )),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(g['guardian_name'] as String? ?? '', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                                Text(g['guardian_email'] as String? ?? '', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                              ])),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                                child: Text('Will be alerted', style: TextStyle(fontSize: tp.fs(10), color: Colors.green, fontWeight: FontWeight.w600)),
+                              ),
+                            ])),
+                          )).toList()),
+
+                const SizedBox(height: 20),
+
+                // ── SOS history ─────────────────────────────────────────────
+                if (_history.isNotEmpty) ...[
+                  Text('Recent SOS History', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary)),
+                  const SizedBox(height: 10),
+                  ..._history.map((h) {
+                    DateTime? dt;
+                    try { dt = DateTime.parse(h['sent_at'] as String? ?? ''); } catch (_) {}
+                    final timeStr = dt != null ? DateFormat('MMM d, h:mm a').format(dt.toLocal()) : '';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _glassCard(tp,
+                        borderColor: Colors.redAccent.withValues(alpha: 0.3),
+                        child: Row(children: [
+                          Container(
+                            width: 36, height: 36,
+                            decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                            child: const Icon(Icons.sos_rounded, color: Colors.redAccent, size: 18),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(h['message'] as String? ?? '', style: TextStyle(fontSize: tp.fs(12), color: tp.textPrimary), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            Text(timeStr, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                          ])),
+                        ]),
+                      ),
+                    );
+                  }),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actionButton(ThemeProvider tp, {required IconData icon, required Color color, required String label, required VoidCallback onTap}) =>
+    GestureDetector(
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: color.withValues(alpha: 0.3), width: 1.5),
+            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, color: color, size: 28),
+              const SizedBox(height: 6),
+              Text(label, style: TextStyle(fontSize: tp.fs(12), fontWeight: FontWeight.w700, color: color), textAlign: TextAlign.center),
+            ]),
+          ),
+        ),
+      ),
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ACTIVITY REPORT SCREEN
+// ─────────────────────────────────────────────────────────────────────────────
+class _ActivityReportScreen extends StatefulWidget {
   const _ActivityReportScreen();
+  @override
+  State<_ActivityReportScreen> createState() => _ActivityReportScreenState();
+}
+
+class _ActivityReportScreenState extends State<_ActivityReportScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tab;
+  bool _loading = true;
+
+  // Aggregated data
+  List<Map<String, dynamic>> _logs = [];
+  List<Map<String, dynamic>> _actions = [];
+  List<Map<String, dynamic>> _allMeds = [];
+
+  // Selected range: 0=Today, 1=7 days, 2=30 days
+  int _rangeIndex = 0;
+  static const _ranges = ['Today', '7 Days', '30 Days'];
+
+  @override
+  void initState() {
+    super.initState();
+    _tab = TabController(length: 3, vsync: this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _tab.dispose();
+    super.dispose();
+  }
+
+  DateTime get _rangeStart {
+    final now = DateTime.now();
+    if (_rangeIndex == 0) return DateTime(now.year, now.month, now.day);
+    if (_rangeIndex == 1) return DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6));
+    return DateTime(now.year, now.month, now.day).subtract(const Duration(days: 29));
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final me = UserDatabase.currentUser;
+    if (me == null) { setState(() => _loading = false); return; }
+    final start = _rangeStart;
+    final end = DateTime.now().add(const Duration(days: 1));
+    try {
+      final logsRaw = await supabase
+          .from('medicine_logs')
+          .select('medicine_name, dosage, taken_at, status')
+          .eq('user_email', me.email.toLowerCase())
+          .gte('taken_at', start.toIso8601String())
+          .lt('taken_at', end.toIso8601String())
+          .order('taken_at', ascending: false);
+      final actionsRaw = await supabase
+          .from('patient_alarm_actions')
+          .select('medicine_name, action, detail, acted_at')
+          .eq('patient_email', me.email.toLowerCase())
+          .gte('acted_at', start.toIso8601String())
+          .lt('acted_at', end.toIso8601String())
+          .order('acted_at', ascending: false);
+      final medsRaw = await supabase
+          .from('medicines')
+          .select('name, dosage, time, type')
+          .eq('user_email', me.email.toLowerCase())
+          .eq('is_active', true);
+      if (mounted) {
+        setState(() {
+          _logs = List<Map<String, dynamic>>.from(logsRaw as List);
+          _actions = List<Map<String, dynamic>>.from(actionsRaw as List);
+          _allMeds = List<Map<String, dynamic>>.from(medsRaw as List);
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  // ── Stats ──────────────────────────────────────────────────────────────────
+  int get _takenCount => _logs.where((l) => l['status'] == 'taken').length;
+  int get _missedCount {
+    // Count active meds that have no taken log in range
+    final takenNames = _logs.where((l) => l['status'] == 'taken').map((l) => l['medicine_name'] as String).toSet();
+    return _allMeds.where((m) => !takenNames.contains(m['name'])).length;
+  }
+  int get _snoozeCount => _actions.where((a) => (a['action'] as String? ?? '').startsWith('snoozed_')).length;
+  int get _assistedCount => _logs.where((l) => l['status'] == 'assisted').length;
+
+  double get _adherenceRate {
+    final total = _takenCount + _missedCount;
+    if (total == 0) return 0;
+    return (_takenCount / total * 100).clamp(0, 100);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -18590,50 +19036,495 @@ class _ActivityReportScreen extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
         ),
         centerTitle: true,
+        bottom: TabBar(
+          controller: _tab,
+          labelColor: tp.isDark ? Colors.blueAccent : const Color(0xFF1565C0),
+          unselectedLabelColor: tp.textSecondary,
+          indicatorColor: tp.isDark ? Colors.blueAccent : const Color(0xFF1565C0),
+          indicatorSize: TabBarIndicatorSize.label,
+          labelStyle: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700),
+          tabs: const [
+            Tab(text: 'Overview'),
+            Tab(text: 'History'),
+            Tab(text: 'Insights'),
+          ],
+        ),
       ),
       body: Stack(
         children: [
           Positioned.fill(child: _buildBackground()),
-          Positioned.fill(
-            child: SafeArea(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+          SafeArea(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : TabBarView(
+                    controller: _tab,
                     children: [
-                      Icon(Icons.bar_chart, size: 64, color: tp.textSecondary.withValues(alpha: 0.4)),
-                      const SizedBox(height: 20),
-                      Text(
-                        'Activity Reports',
-                        style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'View your medication adherence reports.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: tp.fs(14), color: tp.textSecondary),
-                      ),
+                      _buildOverview(tp),
+                      _buildHistory(tp),
+                      _buildInsights(tp),
                     ],
                   ),
-                ),
-              ),
-            ),
           ),
         ],
       ),
     );
   }
+
+  // ── Range selector ─────────────────────────────────────────────────────────
+  Widget _rangeSelector(ThemeProvider tp) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    child: Row(
+      children: List.generate(_ranges.length, (i) {
+        final sel = i == _rangeIndex;
+        return Expanded(
+          child: GestureDetector(
+            onTap: () { setState(() => _rangeIndex = i); _load(); },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              margin: EdgeInsets.only(right: i < _ranges.length - 1 ? 8 : 0),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: sel
+                    ? (tp.isDark ? Colors.blueAccent : const Color(0xFF1565C0))
+                    : tp.glassColor,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: sel ? Colors.transparent : tp.glassBorder),
+              ),
+              child: Text(
+                _ranges[i],
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: tp.fs(12),
+                  fontWeight: FontWeight.w700,
+                  color: sel ? Colors.white : tp.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        );
+      }),
+    ),
+  );
+
+  // ── Overview tab ───────────────────────────────────────────────────────────
+  Widget _buildOverview(ThemeProvider tp) {
+    final rate = _adherenceRate;
+    final rateColor = rate >= 80 ? Colors.green : rate >= 50 ? Colors.orange : Colors.redAccent;
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        _rangeSelector(tp),
+        const SizedBox(height: 16),
+
+        // Adherence ring
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _glassCard(tp, child: Column(children: [
+            Text('Adherence Rate', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary)),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: 130, height: 130,
+              child: Stack(alignment: Alignment.center, children: [
+                SizedBox(
+                  width: 130, height: 130,
+                  child: CircularProgressIndicator(
+                    value: rate / 100,
+                    strokeWidth: 12,
+                    backgroundColor: tp.textSecondary.withValues(alpha: 0.15),
+                    valueColor: AlwaysStoppedAnimation<Color>(rateColor),
+                    strokeCap: StrokeCap.round,
+                  ),
+                ),
+                Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text('${rate.toStringAsFixed(0)}%',
+                    style: TextStyle(fontSize: tp.fs(28), fontWeight: FontWeight.w900, color: rateColor)),
+                  Text('on time', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                ]),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              rate >= 80 ? '🌟 Excellent adherence! Keep it up.'
+                  : rate >= 50 ? '⚠️ Room for improvement. Try not to miss doses.'
+                  : '🔴 Low adherence. Please take your medicines on time.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, height: 1.4),
+            ),
+          ])),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Stat cards row
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            Expanded(child: _statCard(tp, Icons.check_circle_rounded, 'Taken', '$_takenCount', Colors.green)),
+            const SizedBox(width: 10),
+            Expanded(child: _statCard(tp, Icons.cancel_rounded, 'Missed', '$_missedCount', Colors.redAccent)),
+            const SizedBox(width: 10),
+            Expanded(child: _statCard(tp, Icons.snooze_rounded, 'Snoozed', '$_snoozeCount', Colors.orange)),
+            const SizedBox(width: 10),
+            Expanded(child: _statCard(tp, Icons.handshake_rounded, 'Assisted', '$_assistedCount', Colors.teal)),
+          ]),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Per-medicine breakdown
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text('Per Medicine', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary)),
+        ),
+        const SizedBox(height: 8),
+        ..._allMeds.map((med) {
+          final name = med['name'] as String? ?? '';
+          final takenLogs = _logs.where((l) => l['medicine_name'] == name && l['status'] == 'taken').length;
+          final snoozeLogs = _actions.where((a) => a['medicine_name'] == name && (a['action'] as String? ?? '').startsWith('snoozed_')).length;
+          final isTaken = takenLogs > 0;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: _glassCard(tp, child: Row(children: [
+              Container(
+                width: 42, height: 42,
+                decoration: BoxDecoration(
+                  color: (isTaken ? Colors.green : Colors.redAccent).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(isTaken ? Icons.check_rounded : Icons.close_rounded,
+                  color: isTaken ? Colors.green : Colors.redAccent, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                Text('${med['time'] ?? ''} · ${med['dosage'] ?? ''} · ${med['type'] ?? ''}',
+                  style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+              ])),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: (isTaken ? Colors.green : Colors.redAccent).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(isTaken ? 'Taken' : 'Missed',
+                    style: TextStyle(fontSize: tp.fs(10), fontWeight: FontWeight.w700,
+                      color: isTaken ? Colors.green : Colors.redAccent)),
+                ),
+                if (snoozeLogs > 0) ...[
+                  const SizedBox(height: 3),
+                  Text('Snoozed $snoozeLogs×', style: TextStyle(fontSize: tp.fs(10), color: Colors.orange)),
+                ],
+              ]),
+            ])),
+          );
+        }),
+      ],
+    );
+  }
+
+  // ── History tab ────────────────────────────────────────────────────────────
+  Widget _buildHistory(ThemeProvider tp) {
+    if (_logs.isEmpty && _actions.isEmpty) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.history_rounded, size: 56, color: tp.textSecondary.withValues(alpha: 0.3)),
+        const SizedBox(height: 12),
+        Text('No activity yet', style: TextStyle(fontSize: tp.fs(15), color: tp.textSecondary)),
+      ]));
+    }
+
+    // Merge logs + actions into a unified timeline
+    final List<Map<String, dynamic>> timeline = [
+      ..._logs.map((l) => {
+        'time': l['taken_at'] as String? ?? '',
+        'name': l['medicine_name'] as String? ?? '',
+        'detail': '${l['dosage'] ?? ''} · ${l['status'] == 'assisted' ? 'Assisted by guardian' : 'Self-administered'}',
+        'type': l['status'] as String? ?? 'taken',
+      }),
+      ..._actions.where((a) => (a['action'] as String? ?? '').startsWith('snoozed_')).map((a) => {
+        'time': a['acted_at'] as String? ?? '',
+        'name': a['medicine_name'] as String? ?? '',
+        'detail': a['detail'] as String? ?? '',
+        'type': 'snoozed',
+      }),
+    ];
+    timeline.sort((a, b) => (b['time'] as String).compareTo(a['time'] as String));
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      children: [
+        _rangeSelector(tp),
+        const SizedBox(height: 16),
+        ...timeline.map((item) {
+          final type = item['type'] as String;
+          final isTaken = type == 'taken';
+          final isAssisted = type == 'assisted';
+          final isSnoozed = type == 'snoozed';
+          final color = isTaken ? Colors.green : isAssisted ? Colors.teal : isSnoozed ? Colors.orange : Colors.redAccent;
+          final icon = isTaken ? Icons.check_circle_rounded : isAssisted ? Icons.handshake_rounded : isSnoozed ? Icons.snooze_rounded : Icons.cancel_rounded;
+          final label = isTaken ? 'Taken' : isAssisted ? 'Assisted' : isSnoozed ? 'Snoozed' : 'Missed';
+          DateTime? dt;
+          try { dt = DateTime.parse(item['time'] as String); } catch (_) {}
+          final timeStr = dt != null ? DateFormat('MMM d · h:mm a').format(dt.toLocal()) : '';
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _glassCard(tp, child: Row(children: [
+              Container(
+                width: 40, height: 40,
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                child: Icon(icon, color: color, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(item['name'] as String, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                Text(item['detail'] as String, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ])),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                  child: Text(label, style: TextStyle(fontSize: tp.fs(10), fontWeight: FontWeight.w700, color: color)),
+                ),
+                const SizedBox(height: 3),
+                Text(timeStr, style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary)),
+              ]),
+            ])),
+          );
+        }),
+      ],
+    );
+  }
+
+  // ── Insights tab ───────────────────────────────────────────────────────────
+  Widget _buildInsights(ThemeProvider tp) {
+    // Best streak: consecutive days with 100% adherence
+    // Most snoozed medicine
+    final snoozeByMed = <String, int>{};
+    for (final a in _actions) {
+      if ((a['action'] as String? ?? '').startsWith('snoozed_')) {
+        final name = a['medicine_name'] as String? ?? '';
+        snoozeByMed[name] = (snoozeByMed[name] ?? 0) + 1;
+      }
+    }
+    final mostSnoozed = snoozeByMed.entries.isEmpty ? null
+        : snoozeByMed.entries.reduce((a, b) => a.value >= b.value ? a : b);
+
+    final takenByMed = <String, int>{};
+    for (final l in _logs) {
+      if (l['status'] == 'taken') {
+        final name = l['medicine_name'] as String? ?? '';
+        takenByMed[name] = (takenByMed[name] ?? 0) + 1;
+      }
+    }
+    final mostConsistent = takenByMed.entries.isEmpty ? null
+        : takenByMed.entries.reduce((a, b) => a.value >= b.value ? a : b);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      children: [
+        _rangeSelector(tp),
+        const SizedBox(height: 16),
+
+        _insightTile(tp,
+          icon: Icons.emoji_events_rounded, color: Colors.amber,
+          title: 'Best Adherence',
+          value: '${_adherenceRate.toStringAsFixed(0)}%',
+          subtitle: _rangeIndex == 0 ? 'Today' : 'Over ${_ranges[_rangeIndex]}',
+        ),
+        const SizedBox(height: 10),
+        _insightTile(tp,
+          icon: Icons.local_fire_department_rounded, color: Colors.deepOrange,
+          title: 'Most Consistent',
+          value: mostConsistent?.key ?? '—',
+          subtitle: mostConsistent != null ? 'Taken ${mostConsistent.value}× in range' : 'No data yet',
+        ),
+        const SizedBox(height: 10),
+        _insightTile(tp,
+          icon: Icons.snooze_rounded, color: Colors.orange,
+          title: 'Most Snoozed',
+          value: mostSnoozed?.key ?? '—',
+          subtitle: mostSnoozed != null ? 'Snoozed ${mostSnoozed.value}× in range' : 'No snoozes recorded',
+        ),
+        const SizedBox(height: 10),
+        _insightTile(tp,
+          icon: Icons.medication_rounded, color: Colors.blue,
+          title: 'Active Medicines',
+          value: '${_allMeds.length}',
+          subtitle: 'Currently scheduled',
+        ),
+        const SizedBox(height: 10),
+        _insightTile(tp,
+          icon: Icons.handshake_rounded, color: Colors.teal,
+          title: 'Guardian Assists',
+          value: '$_assistedCount',
+          subtitle: 'Times a guardian helped',
+        ),
+
+        const SizedBox(height: 20),
+        _glassCard(tp, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('💡 Tips', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+          const SizedBox(height: 10),
+          ...[
+            'Set a consistent daily routine to improve adherence.',
+            'Use snooze only when necessary — too many snoozes can lead to missed doses.',
+            'Connect a guardian to get reminders when you forget.',
+            'Check your History tab regularly to spot patterns.',
+          ].map((tip) => Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('• ', style: TextStyle(color: tp.textSecondary, fontSize: tp.fs(13))),
+              Expanded(child: Text(tip, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary, height: 1.4))),
+            ]),
+          )),
+        ])),
+      ],
+    );
+  }
+
+  Widget _statCard(ThemeProvider tp, IconData icon, String label, String value, Color color) =>
+    _glassCard(tp, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, color: color, size: 22),
+      const SizedBox(height: 6),
+      Text(value, style: TextStyle(fontSize: tp.fs(18), fontWeight: FontWeight.w900, color: color)),
+      Text(label, style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary), textAlign: TextAlign.center),
+    ]));
+
+  Widget _insightTile(ThemeProvider tp, {required IconData icon, required Color color, required String title, required String value, required String subtitle}) =>
+    _glassCard(tp, child: Row(children: [
+      Container(width: 46, height: 46, decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: color, size: 24)),
+      const SizedBox(width: 14),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+        Text(value, style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.w800, color: tp.textPrimary)),
+        Text(subtitle, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+      ])),
+    ]));
+
+  Widget _glassCard(ThemeProvider tp, {required Widget child, EdgeInsets? padding}) =>
+    ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(
+          width: double.infinity,
+          padding: padding ?? const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: tp.glassColor,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: tp.glassBorder, width: tp.glassBorderWidth),
+          ),
+          child: child,
+        ),
+      ),
+    );
 }
 
-class _HealthSummaryScreen extends StatelessWidget {
+// ─────────────────────────────────────────────────────────────────────────────
+// HEALTH SUMMARY SCREEN
+// ─────────────────────────────────────────────────────────────────────────────
+class _HealthSummaryScreen extends StatefulWidget {
   final UserAccount user;
-
   const _HealthSummaryScreen({required this.user});
+  @override
+  State<_HealthSummaryScreen> createState() => _HealthSummaryScreenState();
+}
+
+class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
+  bool _loading = true;
+  List<Map<String, dynamic>> _meds = [];
+  int _takenThisWeek = 0;
+  int _missedThisWeek = 0;
+  int _snoozeThisWeek = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final me = widget.user;
+    final now = DateTime.now();
+    final weekStart = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6));
+    try {
+      final medsRaw = await supabase
+          .from('medicines')
+          .select('name, dosage, time, type, category, notes')
+          .eq('user_email', me.email.toLowerCase())
+          .eq('is_active', true);
+      final logsRaw = await supabase
+          .from('medicine_logs')
+          .select('medicine_name, status')
+          .eq('user_email', me.email.toLowerCase())
+          .gte('taken_at', weekStart.toIso8601String());
+      final actionsRaw = await supabase
+          .from('patient_alarm_actions')
+          .select('action')
+          .eq('patient_email', me.email.toLowerCase())
+          .gte('acted_at', weekStart.toIso8601String());
+      if (mounted) {
+        final logs = List<Map<String, dynamic>>.from(logsRaw as List);
+        final actions = List<Map<String, dynamic>>.from(actionsRaw as List);
+        final meds = List<Map<String, dynamic>>.from(medsRaw as List);
+        final taken = logs.where((l) => l['status'] == 'taken').length;
+        final snooze = actions.where((a) => (a['action'] as String? ?? '').startsWith('snoozed_')).length;
+        final missed = (meds.length * 7) - taken;
+        setState(() {
+          _meds = meds;
+          _takenThisWeek = taken;
+          _missedThisWeek = missed.clamp(0, 9999);
+          _snoozeThisWeek = snooze;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Widget _glassCard(ThemeProvider tp, {required Widget child, EdgeInsets? padding}) =>
+    ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(
+          width: double.infinity,
+          padding: padding ?? const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: tp.glassColor,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: tp.glassBorder, width: tp.glassBorderWidth),
+          ),
+          child: child,
+        ),
+      ),
+    );
+
+  Widget _infoRow(ThemeProvider tp, IconData icon, String label, String value, Color color) =>
+    Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(children: [
+        Container(
+          width: 34, height: 34,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+          child: Icon(icon, color: color, size: 17),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Text(label, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary))),
+        Text(value.isEmpty ? '—' : value,
+          style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+      ]),
+    );
 
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
+    final u = widget.user;
+    final adherence = (_takenThisWeek + _missedThisWeek) == 0 ? 0.0
+        : (_takenThisWeek / (_takenThisWeek + _missedThisWeek) * 100).clamp(0.0, 100.0);
+    final adherenceColor = adherence >= 80 ? Colors.green : adherence >= 50 ? Colors.orange : Colors.redAccent;
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
@@ -18650,28 +19541,227 @@ class _HealthSummaryScreen extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
         ),
         centerTitle: true,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share_rounded),
+            tooltip: 'Share Summary',
+            onPressed: () {
+              final buf = StringBuffer();
+              buf.writeln('📋 Health Summary — ${u.fullName}');
+              buf.writeln('Generated: ${DateFormat('MMM d, yyyy').format(DateTime.now())}');
+              buf.writeln('');
+              buf.writeln('👤 Personal Info');
+              buf.writeln('  DOB: ${u.dob.isEmpty ? "—" : u.dob}');
+              buf.writeln('  Gender: ${u.gender.isEmpty ? "—" : u.gender}');
+              buf.writeln('  Blood Type: ${u.bloodType.isEmpty ? "—" : u.bloodType}');
+              buf.writeln('  Weight: ${u.weight.isEmpty ? "—" : "${u.weight} kg"}');
+              buf.writeln('  Height: ${u.height.isEmpty ? "—" : "${u.height} cm"}');
+              buf.writeln('  Allergies: ${u.allergies.isEmpty ? "None" : u.allergies}');
+              buf.writeln('');
+              buf.writeln('💊 Active Medicines (${_meds.length})');
+              for (final m in _meds) {
+                buf.writeln('  • ${m['name']} — ${m['dosage']} at ${m['time']}');
+              }
+              buf.writeln('');
+              buf.writeln('📊 This Week');
+              buf.writeln('  Taken: $_takenThisWeek  Missed: $_missedThisWeek  Snoozed: $_snoozeThisWeek');
+              buf.writeln('  Adherence: ${adherence.toStringAsFixed(0)}%');
+              buf.writeln('');
+              buf.writeln('🚨 Emergency Contact');
+              buf.writeln('  ${u.emergencyName.isEmpty ? "—" : u.emergencyName} (${u.emergencyRelationship.isEmpty ? "—" : u.emergencyRelationship})');
+              buf.writeln('  ${u.emergencyPhone.isEmpty ? "—" : u.emergencyPhone}');
+              Share.share(buf.toString());
+            },
+          ),
+        ],
       ),
       body: Stack(
         children: [
           Positioned.fill(child: _buildBackground()),
-          Positioned.fill(
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(user.fullName, style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
-                    Text(user.email, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
-                    const SizedBox(height: 20),
-                    Text('Health Summary would be displayed here.', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
-                  ],
-                ),
-              ),
-            ),
+          SafeArea(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                    children: [
+                      // Profile header
+                      _glassCard(tp, child: Row(children: [
+                        Container(
+                          width: 60, height: 60,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF1565C0), Color(0xFF42A5F5)],
+                              begin: Alignment.topLeft, end: Alignment.bottomRight,
+                            ),
+                          ),
+                          child: Center(child: Text(
+                            u.firstName.isNotEmpty ? u.firstName[0].toUpperCase() : 'U',
+                            style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
+                          )),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(u.fullName, style: TextStyle(fontSize: tp.fs(17), fontWeight: FontWeight.w800, color: tp.textPrimary)),
+                          Text(u.email, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(u.role, style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: Colors.blue)),
+                          ),
+                        ])),
+                      ])),
+
+                      const SizedBox(height: 12),
+
+                      // This week stats
+                      Row(children: [
+                        Expanded(child: _glassCard(tp, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8), child: Column(children: [
+                          Icon(Icons.check_circle_rounded, color: Colors.green, size: 24),
+                          const SizedBox(height: 6),
+                          Text('$_takenThisWeek', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.w900, color: Colors.green)),
+                          Text('Taken', style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary)),
+                        ]))),
+                        const SizedBox(width: 8),
+                        Expanded(child: _glassCard(tp, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8), child: Column(children: [
+                          Icon(Icons.cancel_rounded, color: Colors.redAccent, size: 24),
+                          const SizedBox(height: 6),
+                          Text('$_missedThisWeek', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.w900, color: Colors.redAccent)),
+                          Text('Missed', style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary)),
+                        ]))),
+                        const SizedBox(width: 8),
+                        Expanded(child: _glassCard(tp, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8), child: Column(children: [
+                          Icon(Icons.snooze_rounded, color: Colors.orange, size: 24),
+                          const SizedBox(height: 6),
+                          Text('$_snoozeThisWeek', style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.w900, color: Colors.orange)),
+                          Text('Snoozed', style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary)),
+                        ]))),
+                        const SizedBox(width: 8),
+                        Expanded(child: _glassCard(tp, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8), child: Column(children: [
+                          Icon(Icons.bar_chart_rounded, color: adherenceColor, size: 24),
+                          const SizedBox(height: 6),
+                          Text('${adherence.toStringAsFixed(0)}%', style: TextStyle(fontSize: tp.fs(16), fontWeight: FontWeight.w900, color: adherenceColor)),
+                          Text('Rate', style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary)),
+                        ]))),
+                      ]),
+
+                      const SizedBox(height: 12),
+
+                      // Personal info
+                      _sectionHeader(tp, Icons.person_rounded, 'Personal Information', Colors.blue),
+                      const SizedBox(height: 8),
+                      _glassCard(tp, child: Column(children: [
+                        _infoRow(tp, Icons.cake_rounded, 'Date of Birth', u.dob, Colors.pink),
+                        _divider(tp),
+                        _infoRow(tp, Icons.wc_rounded, 'Gender', u.gender, Colors.purple),
+                        _divider(tp),
+                        _infoRow(tp, Icons.phone_rounded, 'Phone', u.phone, Colors.teal),
+                      ])),
+
+                      const SizedBox(height: 12),
+
+                      // Health info
+                      _sectionHeader(tp, Icons.favorite_rounded, 'Health Information', Colors.redAccent),
+                      const SizedBox(height: 8),
+                      _glassCard(tp, child: Column(children: [
+                        _infoRow(tp, Icons.bloodtype_rounded, 'Blood Type', u.bloodType, Colors.red),
+                        _divider(tp),
+                        _infoRow(tp, Icons.monitor_weight_rounded, 'Weight', u.weight.isEmpty ? '' : '${u.weight} kg', Colors.orange),
+                        _divider(tp),
+                        _infoRow(tp, Icons.height_rounded, 'Height', u.height.isEmpty ? '' : '${u.height} cm', Colors.blue),
+                        _divider(tp),
+                        _infoRow(tp, Icons.warning_amber_rounded, 'Allergies', u.allergies.isEmpty ? 'None' : u.allergies, Colors.amber),
+                      ])),
+
+                      const SizedBox(height: 12),
+
+                      // Active medicines
+                      _sectionHeader(tp, Icons.medication_rounded, 'Active Medicines (${_meds.length})', Colors.green),
+                      const SizedBox(height: 8),
+                      if (_meds.isEmpty)
+                        _glassCard(tp, child: Center(child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text('No active medicines', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                        )))
+                      else
+                        ..._meds.map((m) => Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _glassCard(tp, child: Row(children: [
+                            Container(
+                              width: 40, height: 40,
+                              decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                              child: const Icon(Icons.medication_rounded, color: Colors.green, size: 20),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(m['name'] as String? ?? '', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                              Text('${m['dosage'] ?? ''} · ${m['type'] ?? ''} · ${m['time'] ?? ''}',
+                                style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+                              if ((m['notes'] as String? ?? '').isNotEmpty)
+                                Text(m['notes'] as String, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary, fontStyle: FontStyle.italic)),
+                            ])),
+                          ])),
+                        )),
+
+                      const SizedBox(height: 12),
+
+                      // Emergency contact
+                      _sectionHeader(tp, Icons.emergency_rounded, 'Emergency Contact', Colors.redAccent),
+                      const SizedBox(height: 8),
+                      _glassCard(tp, child: Column(children: [
+                        _infoRow(tp, Icons.person_rounded, 'Name', u.emergencyName, Colors.redAccent),
+                        _divider(tp),
+                        _infoRow(tp, Icons.people_rounded, 'Relationship', u.emergencyRelationship, Colors.orange),
+                        _divider(tp),
+                        Row(children: [
+                          Container(
+                            width: 34, height: 34,
+                            decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                            child: const Icon(Icons.phone_rounded, color: Colors.green, size: 17),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text('Phone', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary))),
+                          if (u.emergencyPhone.isNotEmpty)
+                            GestureDetector(
+                              onTap: () async {
+                                final uri = Uri(scheme: 'tel', path: u.emergencyPhone);
+                                if (await canLaunchUrl(uri)) launchUrl(uri);
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  const Icon(Icons.call_rounded, color: Colors.green, size: 14),
+                                  const SizedBox(width: 4),
+                                  Text(u.emergencyPhone, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: Colors.green)),
+                                ]),
+                              ),
+                            )
+                          else
+                            Text('—', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+                        ]),
+                      ])),
+
+                      const SizedBox(height: 20),
+                    ],
+                  ),
           ),
         ],
       ),
     );
   }
+
+  Widget _sectionHeader(ThemeProvider tp, IconData icon, String title, Color color) =>
+    Row(children: [
+      Container(width: 30, height: 30, decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)), child: Icon(icon, color: color, size: 16)),
+      const SizedBox(width: 8),
+      Text(title, style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textSecondary, letterSpacing: 0.3)),
+    ]);
+
+  Widget _divider(ThemeProvider tp) => Divider(height: 12, thickness: 0.5, color: tp.textSecondary.withValues(alpha: 0.15));
 }
+
