@@ -22,7 +22,7 @@ Widget _buildGuardianAvatar(ThemeProvider tp, double size) {
     child: ClipOval(
       child: photoUrl.isNotEmpty
           ? Image.network(photoUrl, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(
+              errorBuilder: (_, _, _) => Container(
                 decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])),
                 child: Center(child: Text(initials.isNotEmpty ? initials : 'G', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.38)))))
           : Center(child: Text(initials.isNotEmpty ? initials : 'G', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.38))),
@@ -103,12 +103,14 @@ class _GuardianAvatarWidgetState extends State<_GuardianAvatarWidget> {
           .eq('email', user.email.toLowerCase())
           .eq('role', user.role);
       user.photoUrl = url;
-      themeProvider.notifyListeners(); // refresh dashboard avatar
+      themeProvider.refresh(); // refresh dashboard avatar
       if (mounted) setState(() => _bytes = bytes);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Upload failed: $e'), backgroundColor: Colors.redAccent),
       );
+      }
     }
   }
 
@@ -541,7 +543,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       itemCount: _patients.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
                       itemBuilder: (_, i) {
                         final p = _patients[i];
                         final email = p['patient_email'] as String;
@@ -627,18 +629,21 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
   }
 
   Future<void> _processScannedCode(BuildContext context, String code) async {
-    final tp = themeProvider;
     final patientEmail = _DashboardScreenState._extractPatientEmail(code);
     if (patientEmail == null) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not find a valid patient email in that QR code.'), backgroundColor: Colors.redAccent),
       );
+      }
       return;
     }
     // Show loading
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Connecting...'), duration: Duration(seconds: 10)),
     );
+    }
     try {
       final rows = await supabase.from('users').select('email, first_name, last_name, role').eq('email', patientEmail).inFilter('role', ['Patient']).limit(1);
       if (context.mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -829,7 +834,7 @@ class _GuardianDashboardScreenState extends State<GuardianDashboardScreen> {
                   ? Image.network(
                       photoUrl,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
+                      errorBuilder: (_, _, _) => Container(
                         decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])),
                         child: Center(child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18))),
                       ),
@@ -949,12 +954,14 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
       (p) => p['patient_email'] == email,
       orElse: () => {},
     );
-    if (mounted) setState(() {
+    if (mounted) {
+      setState(() {
       _meds = meds;
       _todayLogs = logs;
       _canEdit = conn['can_edit_medications'] == true;
       _loading = false;
     });
+    }
   }
 
   Future<void> _deleteMed(Map<String, dynamic> med) async {
@@ -1048,7 +1055,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: _patients.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (_, i) {
               final p = _patients[i];
               final email = p['patient_email'] as String;
@@ -1080,7 +1087,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                   child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                     itemCount: _meds.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {
                       final med = _meds[i];
                       final isActive = med['is_active'] == true;
@@ -1114,7 +1121,7 @@ class _GuardianMedicationsScreenState extends State<GuardianMedicationsScreen> {
                                     child: Image.network(
                                       med['image_url'] as String,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) {
+                                      errorBuilder: (_, _, _) {
                                         // Restore icon from database
                                         final iconCodePoint = med['icon_codepoint'] as int?;
                                         final icon = iconCodePoint != null ? IconData(iconCodePoint, fontFamily: 'MaterialIcons') : Icons.medication_rounded;
@@ -1285,7 +1292,7 @@ class _GuardianLogsScreenState extends State<GuardianLogsScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: _patients.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (_, i) {
               final p = _patients[i];
               final email = p['patient_email'] as String;
@@ -1655,8 +1662,6 @@ class _GuardianSettingsScreenState extends State<GuardianSettingsScreen> {
   bool _medReminders = true;
   bool _missedAlerts = true;
   bool _pushEnabled = true;
-  bool _emailEnabled = false;
-  bool _smsEnabled = false;
   int _alertFreq = 0; // 0=Instant, 1=Hourly, 2=Daily
   List<Map<String, dynamic>> _patients = [];
   bool _loadingPatients = true;
@@ -1731,7 +1736,7 @@ class _GuardianSettingsScreenState extends State<GuardianSettingsScreen> {
           Text(label, style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w500, color: tp.textPrimary)),
           Text(sub, style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
         ])),
-        Switch(value: val, onChanged: onChanged, activeColor: Colors.teal),
+        Switch(value: val, onChanged: onChanged, activeThumbColor: Colors.teal),
       ]),
     );
 
@@ -1781,7 +1786,7 @@ class _GuardianSettingsScreenState extends State<GuardianSettingsScreen> {
               Text('Dark Mode', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w500, color: tp.textPrimary)),
               Text('Switch app theme', style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
             ])),
-            Switch(value: tp.isDark, onChanged: (_) => tp.toggle(), activeColor: Colors.teal),
+            Switch(value: tp.isDark, onChanged: (_) => tp.toggle(), activeThumbColor: Colors.teal),
           ]),
 
           // Account Management
@@ -1970,7 +1975,7 @@ class _PatientMedsTabState extends State<_PatientMedsTab> {
       child: ListView.separated(
         padding: const EdgeInsets.all(16),
         itemCount: _meds.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (_, i) {
           final med = _meds[i];
           final isActive = med['is_active'] == true;
@@ -1988,7 +1993,7 @@ class _PatientMedsTabState extends State<_PatientMedsTab> {
             child: Row(children: [
               Container(width: 46, height: 46, decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
                 child: (med['image_url'] as String? ?? '').isNotEmpty
-                    ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(med['image_url'] as String, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(Icons.medication_rounded, color: c, size: 24)))
+                    ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(med['image_url'] as String, fit: BoxFit.cover, errorBuilder: (_, _, _) => Icon(Icons.medication_rounded, color: c, size: 24)))
                     : Icon(Icons.medication_rounded, color: c, size: 24)),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2274,7 +2279,7 @@ class _PatientLogsTabState extends State<_PatientLogsTab> {
                           ],
                         ),
                       );
-                    }).toList(),
+                    }),
                   ],
                 ),
               ),
@@ -2599,7 +2604,7 @@ class _PatientLogsTabState extends State<_PatientLogsTab> {
                     ),
                   ),
                 );
-              }).toList(),
+              }),
             ],
           );
         },
@@ -2657,7 +2662,7 @@ class _PatientAlertsTabState extends State<_PatientAlertsTab> {
     return ListView.separated(
       padding: const EdgeInsets.all(16),
       itemCount: _alerts.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (_, i) {
         final a = _alerts[i];
         final c = a.severity == _AlertSeverity.high ? const Color(0xFFB71C1C) : const Color(0xFFF57F17);
@@ -2704,10 +2709,12 @@ class _PatientProfileSheetState extends State<_PatientProfileSheet> {
           .select()
           .eq('email', widget.patientEmail.toLowerCase())
           .limit(1);
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _userData = (rows as List).isNotEmpty ? Map<String, dynamic>.from(rows[0] as Map) : null;
         _loading = false;
       });
+      }
       // Load profile photo
       final photoUrl = _userData?['photo_url'] as String? ?? '';
       if (photoUrl.isNotEmpty && mounted) {
@@ -2915,7 +2922,7 @@ class _GuardianPatientsCardState extends State<_GuardianPatientsCard> {
                                 ? Image.network(
                                     photoUrl,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
+                                    errorBuilder: (_, _, _) => Container(
                                       decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0288D1), Color(0xFF00BCD4)])),
                                       child: Center(child: Text(initials.isNotEmpty ? initials : 'P', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14))),
                                     ),

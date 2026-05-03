@@ -123,6 +123,9 @@ class ThemeProvider extends ChangeNotifier {
     _saveSettings();
   }
 
+  /// Call this to notify all listeners (e.g. after mutating user data externally).
+  void refresh() => notifyListeners();
+
   void toggle() {
     _isDark = !_isDark;
     notifyListeners();
@@ -202,8 +205,8 @@ class ThemeProvider extends ChangeNotifier {
     await prefs.setInt('notificationVolumeIndex', notificationVolumeIndex);
     await prefs.setInt('languageIndex', languageIndex);
     final lockKeySave = UserDatabase.currentUser?.email.toLowerCase() ?? 'guest';
-    await prefs.setInt('appLockMode_' + lockKeySave, appLockMode);
-    await prefs.setString('appLockPin_' + lockKeySave, appLockPin);
+    await prefs.setInt('appLockMode_$lockKeySave', appLockMode);
+    await prefs.setString('appLockPin_$lockKeySave', appLockPin);
   }
 
   Future<void> loadSettings() async {
@@ -221,8 +224,8 @@ class ThemeProvider extends ChangeNotifier {
     notificationVolumeIndex = prefs.getInt('notificationVolumeIndex') ?? 8;
     languageIndex = prefs.getInt('languageIndex') ?? 0;
     final lockKeyLoad = UserDatabase.currentUser?.email.toLowerCase() ?? 'guest';
-    appLockMode = prefs.getInt('appLockMode_' + lockKeyLoad) ?? 0;
-    appLockPin = prefs.getString('appLockPin_' + lockKeyLoad) ?? '';
+    appLockMode = prefs.getInt('appLockMode_$lockKeyLoad') ?? 0;
+    appLockPin = prefs.getString('appLockPin_$lockKeyLoad') ?? '';
     notifyListeners();
   }
 
@@ -741,7 +744,7 @@ void _showAppLockSheetStandalone(BuildContext context) {
                 content: Row(children: [
                   const Icon(Icons.lock_rounded, color: Colors.white, size: 18),
                   const SizedBox(width: 10),
-                  Text('${pinLength}-digit PIN saved. App lock is ON.',
+                  Text('$pinLength-digit PIN saved. App lock is ON.',
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                 ]),
                 backgroundColor: Colors.deepPurple,
@@ -1182,7 +1185,7 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
                   Text(
                     _isBiometric
                         ? 'Use your fingerprint or device PIN to unlock'
-                        : 'Enter your ${_pinLength}-digit PIN to continue',
+                        : 'Enter your $_pinLength-digit PIN to continue',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: tp.fs(14), color: tp.textSecondary),
                   ),
@@ -3787,38 +3790,72 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               width: tp.glassBorderWidth,
                             ),
                           ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.check_circle_rounded,
-                                color: Colors.green,
-                                size: 32,
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                          child: allMeds.isEmpty
+                              ? Row(
                                   children: [
-                                    Text(
-                                      'All done for today!',
-                                      style: TextStyle(
-                                        fontSize: tp.fs(16),
-                                        fontWeight: FontWeight.bold,
-                                        color: tp.textPrimary,
+                                    Icon(
+                                      Icons.medication_outlined,
+                                      color: tp.textSecondary.withValues(alpha: 0.5),
+                                      size: 32,
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'No medicines yet',
+                                            style: TextStyle(
+                                              fontSize: tp.fs(16),
+                                              fontWeight: FontWeight.bold,
+                                              color: tp.textPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            'Add your medicines in the My Medicines tab to get started.',
+                                            style: TextStyle(
+                                              fontSize: tp.fs(13),
+                                              color: tp.textSecondary,
+                                              height: 1.4,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    Text(
-                                      'No more medicines remaining.',
-                                      style: TextStyle(
-                                        fontSize: tp.fs(14),
-                                        color: tp.textSecondary,
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      color: Colors.green,
+                                      size: 32,
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'All done for today!',
+                                            style: TextStyle(
+                                              fontSize: tp.fs(16),
+                                              fontWeight: FontWeight.bold,
+                                              color: tp.textPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            'No more medicines remaining.',
+                                            style: TextStyle(
+                                              fontSize: tp.fs(14),
+                                              color: tp.textSecondary,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
                                 ),
-                              ),
-                            ],
-                          ),
                         ),
                       ),
                     )
@@ -3923,7 +3960,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ? ClipRRect(
                         borderRadius: BorderRadius.circular(12),
                         child: Image.network(med.imageUrl, fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Icon(med.icon, color: statusColor, size: 22)),
+                          errorBuilder: (_, _, _) => Icon(med.icon, color: statusColor, size: 22)),
                       )
                     : Icon(med.icon, color: statusColor, size: 22),
               ),
@@ -4051,7 +4088,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             child: Image.network(
                               med.imageUrl,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
+                              errorBuilder: (_, _, _) =>
                                   Icon(med.icon, color: color, size: 28),
                             ),
                           )
@@ -4103,6 +4140,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // -- GUARDIAN / FAMILY MONITORING DASHBOARD --------------
 
+  // ignore: unused_element
   Widget _buildGuardianMonitoringDashboard(String firstName, String role) {
     final tp = themeProvider;
     // Load patients this guardian is connected to
@@ -4456,7 +4494,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // Process a scanned/pasted link and connect directly (no sheet needed)
   Future<void> _processConnectLink(BuildContext context, String input, {VoidCallback? onConnected}) async {
-    final tp = themeProvider;
     final patientEmail = _extractPatientEmail(input);
     if (patientEmail == null) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not find a valid patient email in that QR code.'), backgroundColor: Colors.redAccent));
@@ -5072,6 +5109,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // -- SETTINGS PAGE ----------------------------------------
 
+  // ignore: unused_element
   Widget _buildSettingsPage() {
     final tp = themeProvider;
 
@@ -5235,6 +5273,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // -- GENERIC PICKER SHEET ----------------------------------
 
+  // ignore: unused_element
   void _showSnoozeDurationSheet(BuildContext context) {
     final tp = themeProvider;
     const snoozeValues = [0, 1, 3, 5, 10];
@@ -5459,6 +5498,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  // ignore: unused_element
   void _showVolumeSheet(BuildContext context) {
     final tp = themeProvider;
     // Suppress the Android system volume overlay when we control it programmatically
@@ -5549,6 +5589,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // -- ALARM SOUND SHEET -------------------------------------
 
+  // ignore: unused_element
   void _showAlarmSoundSheet(BuildContext context) {
     final tp = themeProvider;
     final opts = [
@@ -5704,6 +5745,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // -- APP LOCK SHEET ----------------------------------------
 
+  // ignore: unused_element
   void _showAppLockSheet(BuildContext context) {
     final tp = themeProvider;
     _showSheet(context, (setSheet) {
@@ -5936,7 +5978,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 content: Row(children: [
                   const Icon(Icons.lock_rounded, color: Colors.white, size: 18),
                   const SizedBox(width: 10),
-                  Text('${pinLength}-digit PIN saved. App lock is ON.',
+                  Text('$pinLength-digit PIN saved. App lock is ON.',
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                 ]),
                 backgroundColor: Colors.deepPurple,
@@ -6160,6 +6202,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // -- FONT SIZE BOTTOM SHEET -------------------------------
 
+  // ignore: unused_element
   void _showFontSizeSheet(BuildContext context) {
     final tp = themeProvider;
     showModalBottomSheet(
@@ -7497,10 +7540,12 @@ class _SettingsSubScreen extends StatelessWidget {
       body: Stack(
         children: [
           Positioned.fill(child: _buildBackground()),
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+          Positioned.fill(
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+              ),
             ),
           ),
         ],
@@ -7684,18 +7729,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       body: Stack(children: [
         Positioned.fill(child: _buildBackground()),
-        SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-            child: Column(children: [
-              sRow(icon: Icons.notifications_active_rounded, label: 'Notification Settings', subtitle: 'Reminders, missed dose alerts, sound, volume', iconBg: Colors.blueAccent.withValues(alpha: 0.10), iconColor: Colors.blueAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationSettingsScreen())).then((_) => setState(() {}))),
-              sRow(icon: Icons.snooze_rounded, label: 'Reminder Settings', subtitle: 'Snooze, auto-snooze, repeat', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderSettingsScreen())).then((_) => setState(() {}))),
-              sRow(icon: Icons.palette_rounded, label: 'Personalization', subtitle: 'Theme, font size', iconBg: Colors.purple.withValues(alpha: 0.10), iconColor: Colors.purple, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PersonalizationScreen())).then((_) => setState(() {}))),
-              sRow(icon: Icons.security_rounded, label: 'Privacy and Security', subtitle: 'Password, app lock, privacy policy', iconBg: Colors.redAccent.withValues(alpha: 0.10), iconColor: Colors.redAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySecurityScreen())).then((_) => setState(() {}))),
-              sRow(icon: Icons.help_outline_rounded, label: 'Help and Support', subtitle: 'Help center, contact, FAQ', iconBg: Colors.teal.withValues(alpha: 0.10), iconColor: Colors.teal, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpSupportScreen()))),
-              sRow(icon: Icons.info_outline_rounded, label: 'About App', subtitle: 'Version, developers, terms', iconBg: Colors.blueGrey.withValues(alpha: 0.10), iconColor: Colors.blueGrey, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen())), showDivider: false),
-              const SizedBox(height: 20),
-            ]),
+        Positioned.fill(
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              child: Column(children: [
+                sRow(icon: Icons.notifications_active_rounded, label: 'Notification Settings', subtitle: 'Reminders, missed dose alerts, sound, volume', iconBg: Colors.blueAccent.withValues(alpha: 0.10), iconColor: Colors.blueAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationSettingsScreen())).then((_) => setState(() {}))),
+                sRow(icon: Icons.snooze_rounded, label: 'Reminder Settings', subtitle: 'Snooze, auto-snooze, repeat', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderSettingsScreen())).then((_) => setState(() {}))),
+                sRow(icon: Icons.palette_rounded, label: 'Personalization', subtitle: 'Theme, font size', iconBg: Colors.purple.withValues(alpha: 0.10), iconColor: Colors.purple, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PersonalizationScreen())).then((_) => setState(() {}))),
+                sRow(icon: Icons.security_rounded, label: 'Privacy and Security', subtitle: 'Password, app lock, privacy policy', iconBg: Colors.redAccent.withValues(alpha: 0.10), iconColor: Colors.redAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySecurityScreen())).then((_) => setState(() {}))),
+                sRow(icon: Icons.help_outline_rounded, label: 'Help and Support', subtitle: 'Help center, contact, FAQ', iconBg: Colors.teal.withValues(alpha: 0.10), iconColor: Colors.teal, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpSupportScreen()))),
+                sRow(icon: Icons.info_outline_rounded, label: 'About App', subtitle: 'Version, developers, terms', iconBg: Colors.blueGrey.withValues(alpha: 0.10), iconColor: Colors.blueGrey, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen())), showDivider: false),
+                const SizedBox(height: 20),
+              ]),
+            ),
           ),
         ),
       ]),
@@ -7714,8 +7761,6 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
   StreamSubscription<double>? _volSub;
 
   bool _pushEnabled = true;
-  bool _emailEnabled = false;
-  bool _smsEnabled = false;
   int _alertFreq = 0;
   static const _freqLabels = ['Instant', 'Every 1 hour', 'Daily digest'];
   static const _freqSubtitles = ['Notify as soon as an event occurs', 'Bundle alerts and send every hour', 'Send a daily summary each morning'];
@@ -8062,7 +8107,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen> {
               iconColor: med.color,
               showDivider: med != MedicineStore.medicines.where((m) => m.isActive).last,
             )
-          ).toList(),
+          ),
         ]),
 
         const SizedBox(height: 24),
@@ -9119,7 +9164,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final user = UserDatabase.currentUser;
       if (user != null) {
         user.photoUrl = '';
-        themeProvider.notifyListeners(); // triggers dashboard rebuild to clear avatar
+        themeProvider.refresh(); // triggers dashboard rebuild to clear avatar
         try {
           await supabase.from('users')
               .update({'photo_url': null})
@@ -9213,6 +9258,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  // ignore: unused_element
   void _editHealthInfo() {
     final user = UserDatabase.currentUser;
     if (user == null) return;
@@ -9242,6 +9288,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // ignore: unused_element
   void _showAddAccountChoice(BuildContext context) {
     final tp = themeProvider;
     showModalBottomSheet(
@@ -9350,6 +9397,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // ignore: unused_element
   void _confirmDeleteAccount(BuildContext context, ThemeProvider tp) {
     showDialog(
       context: context,
@@ -9572,14 +9620,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: Stack(
         children: [
           Positioned.fill(child: _buildBackground()),
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-              child: Column(
-                children: [
-                  // -- Avatar with camera button -----------
-                  GestureDetector(
-                    onTap: _pickImage,
+          Positioned.fill(
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+                child: Column(
+                  children: [
+                    // -- Avatar with camera button -----------
+                    GestureDetector(
+                      onTap: _pickImage,
                     child: Stack(
                       alignment: Alignment.bottomRight,
                       children: [
@@ -9804,6 +9853,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
             ),
+          ),
           ),
         ],
       ),
@@ -10371,11 +10421,14 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
     final current = UserDatabase.currentUser;
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
       extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
         iconTheme: IconThemeData(color: tp.textPrimary),
         leading: IconButton(
           icon: Icon(
@@ -10397,7 +10450,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
       ),
       body: Stack(
         children: [
-          _buildBackground(),
+          Positioned.fill(child: _buildBackground()),
           SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -10525,7 +10578,7 @@ class _SwitchAccountScreenState extends State<SwitchAccountScreen> {
                                                   ? Image.network(
                                                       photoUrl,
                                                       fit: BoxFit.cover,
-                                                      errorBuilder: (_, __, ___) => Container(
+                                                      errorBuilder: (_, _, _) => Container(
                                                         decoration: BoxDecoration(
                                                           gradient: LinearGradient(
                                                             colors: isCurrent
@@ -12426,8 +12479,9 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
       body: Stack(
         children: [
           Positioned.fill(child: _buildBackground()),
-          SafeArea(
-            child: active.isEmpty && completed.isEmpty
+          Positioned.fill(
+            child: SafeArea(
+              child: active.isEmpty && completed.isEmpty
                 ? Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -12546,6 +12600,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
                     ],
                   ),
           ),
+          ),
         ],
       ),
     );
@@ -12630,7 +12685,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
                               child: Image.network(
                                 med.imageUrl,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
+                                errorBuilder: (_, _, _) =>
                                     Icon(med.icon, color: color, size: 22),
                               ),
                             )
@@ -13303,7 +13358,7 @@ class _MedsScreenState extends State<MedsScreen>
                   },
                 ),
               );
-            }).toList(),
+            }),
           ],
         );
       },
@@ -13326,10 +13381,11 @@ class _MedsScreenState extends State<MedsScreen>
               children: [
                 Expanded(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Text(
                         'My Medicines',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: tp.fs(26),
                           fontWeight: FontWeight.bold,
@@ -13339,6 +13395,7 @@ class _MedsScreenState extends State<MedsScreen>
                       const SizedBox(height: 2),
                       Text(
                         '${MedicineStore.medicines.where((m) => m.isActive).length} active  |  ${MedicineStore.medicines.length} total',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: tp.fs(13),
                           color: tp.textSecondary,
@@ -13538,14 +13595,19 @@ class _MedsScreenState extends State<MedsScreen>
                             fontWeight: FontWeight.w500,
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _searchQuery.isNotEmpty
-                              ? 'Try a different search term'
-                               : 'Tap the + button to add your first medicine and start tracking your health.',
-                          style: TextStyle(
-                            fontSize: tp.fs(13),
-                            color: tp.textSecondary.withValues(alpha: 0.7),
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 40),
+                          child: Text(
+                            _searchQuery.isNotEmpty
+                                ? 'Try a different search term'
+                                : 'Tap the + button to add your first medicine and start tracking your health.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: tp.fs(13),
+                              color: tp.textSecondary.withValues(alpha: 0.7),
+                              height: 1.5,
+                            ),
                           ),
                         ),
                       ],
@@ -15831,7 +15893,6 @@ class _ImageViewerScreenState extends State<_ImageViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tp = themeProvider;
     Widget img;
     if (widget.bytes != null) {
       img = Image.memory(widget.bytes!, fit: BoxFit.contain);
@@ -15842,7 +15903,7 @@ class _ImageViewerScreenState extends State<_ImageViewerScreen> {
         loadingBuilder: (_, child, progress) => progress == null
             ? child
             : const Center(child: CircularProgressIndicator(color: Colors.white)),
-        errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_rounded, color: Colors.white54, size: 64),
+        errorBuilder: (_, _, _) => const Icon(Icons.broken_image_rounded, color: Colors.white54, size: 64),
       );
     }
 
@@ -16451,7 +16512,7 @@ class _QrScannerScreenState extends State<_QrScannerScreen> {
           // Torch toggle
           ValueListenableBuilder(
             valueListenable: _ctrl,
-            builder: (_, state, __) {
+            builder: (_, state, _) {
               final torchOn = state.torchState == TorchState.on;
               return IconButton(
                 icon: Icon(torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded, color: torchOn ? Colors.yellow : Colors.white),
@@ -16852,13 +16913,15 @@ class _PatientDetailScreenState extends State<_PatientDetailScreen> with SingleT
       ),
       body: Stack(children: [
         Positioned.fill(child: _buildBackground()),
-        SafeArea(
-          child: TabBarView(controller: _tabs, children: [
-            _PatientOverviewTab(patientEmail: widget.patientEmail, patientName: widget.patientName),
-            _PatientMedsTab(patientEmail: widget.patientEmail),
-            _PatientLogsTab(patientEmail: widget.patientEmail),
-            _PatientAlertsTab(patientEmail: widget.patientEmail, patientName: widget.patientName),
-          ]),
+        Positioned.fill(
+          child: SafeArea(
+            child: TabBarView(controller: _tabs, children: [
+              _PatientOverviewTab(patientEmail: widget.patientEmail, patientName: widget.patientName),
+              _PatientMedsTab(patientEmail: widget.patientEmail),
+              _PatientLogsTab(patientEmail: widget.patientEmail),
+              _PatientAlertsTab(patientEmail: widget.patientEmail, patientName: widget.patientName),
+            ]),
+          ),
         ),
       ]),
     );
@@ -17011,13 +17074,17 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
         'guardian_email': guardianEmail,
         'status': 'pending',
       }, onConflict: 'patient_email,guardian_email');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Request sent to $guardianName'), backgroundColor: Colors.deepPurple),
       );
+      }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.redAccent),
       );
+      }
     }
   }
 
@@ -17152,7 +17219,7 @@ class _ManageGuardiansScreenState extends State<_ManageGuardiansScreen> {
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       itemCount: _guardians.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (_, i) => _buildGuardianCard(tp, _guardians[i]),
     );
   }
@@ -17323,35 +17390,54 @@ class _ActivityReportScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tp = themeProvider;
     return Scaffold(
+      backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
-        title: const Text('Activity Reports'),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: IconThemeData(color: tp.textPrimary),
+        title: Text('Activity Reports', style: TextStyle(color: tp.textPrimary, fontWeight: FontWeight.bold, fontSize: tp.fs(18))),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: tp.textPrimary, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
+        centerTitle: true,
       ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.bar_chart, size: 64, color: Colors.grey),
-              const SizedBox(height: 20),
-              const Text(
-                'Activity Reports',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+      body: Stack(
+        children: [
+          Positioned.fill(child: _buildBackground()),
+          Positioned.fill(
+            child: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.bar_chart, size: 64, color: tp.textSecondary.withValues(alpha: 0.4)),
+                      const SizedBox(height: 20),
+                      Text(
+                        'Activity Reports',
+                        style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'View your medication adherence reports.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: tp.fs(14), color: tp.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 10),
-              const Text(
-                'View your medication adherence reports.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16, color: Colors.grey),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -17364,25 +17450,44 @@ class _HealthSummaryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tp = themeProvider;
     return Scaffold(
+      backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
+      extendBody: true,
       appBar: AppBar(
-        title: const Text('Health Summary'),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: IconThemeData(color: tp.textPrimary),
+        title: Text('Health Summary', style: TextStyle(color: tp.textPrimary, fontWeight: FontWeight.bold, fontSize: tp.fs(18))),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: tp.textPrimary, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
+        centerTitle: true,
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(user.fullName, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            Text(user.email, style: const TextStyle(color: Colors.grey)),
-            const SizedBox(height: 20),
-            const Text('Health Summary would be displayed here.', style: TextStyle(color: Colors.grey)),
-          ],
-        ),
+      body: Stack(
+        children: [
+          Positioned.fill(child: _buildBackground()),
+          Positioned.fill(
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(user.fullName, style: TextStyle(fontSize: tp.fs(20), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                    Text(user.email, style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                    const SizedBox(height: 20),
+                    Text('Health Summary would be displayed here.', style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
