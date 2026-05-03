@@ -1,152 +1,172 @@
 -- ============================================================
--- DROP EXISTING TABLES (clean slate)
+-- MediTrack — Full Supabase Schema
+-- Run this in Supabase SQL Editor (Dashboard → SQL Editor)
 -- ============================================================
-drop table if exists medicine_logs cascade;
-drop table if exists medicines cascade;
-drop table if exists guardian_connections cascade;
-drop table if exists sos_alerts cascade;
-drop table if exists users cascade;
+
+-- Enable UUID extension
+create extension if not exists "uuid-ossp";
 
 -- ============================================================
 -- 1. USERS
 -- ============================================================
-create table users (
-  id                      uuid primary key default gen_random_uuid(),
-  first_name              text not null,
-  last_name               text not null,
-  email                   text not null,
-  password                text not null,
-  dob                     text,
-  gender                  text,
-  role                    text not null,
-  phone                   text,
-  weight                  text,
-  height                  text,
-  blood_type              text,
-  allergies               text,
-  emergency_name          text,
-  emergency_relationship  text,
-  emergency_phone         text,
-  photo_url               text,
-  created_at              timestamptz default now(),
+create table if not exists public.users (
+  id                    uuid default uuid_generate_v4() primary key,
+  first_name            text not null default '',
+  last_name             text not null default '',
+  email                 text not null,
+  password              text not null default '',
+  dob                   text not null default '',
+  gender                text not null default '',
+  role                  text not null check (role in ('Patient','Guardian','Family')),
+  phone                 text not null default '',
+
+  -- Health info
+  weight                text default '',
+  height                text default '',
+  blood_type            text default '',
+  allergies             text default '',
+  medical_conditions    text default '',
+
+  -- Emergency contact
+  emergency_name         text default '',
+  emergency_relationship text default '',
+  emergency_phone        text default '',
+
+  -- Profile photo
+  photo_url             text default '',
+
+  created_at            timestamptz default now(),
+
   unique (email, role)
 );
 
 -- ============================================================
 -- 2. MEDICINES
--- NOTE: user_email is plain text — no FK to users
---       because users has no single-column unique on email
 -- ============================================================
-create table medicines (
+create table if not exists public.medicines (
   id                    text primary key,
-  name                  text not null,
-  dosage                text,
-  frequency             text,
-  time                  text,
-  start_date            text,
-  end_date              text,
-  notes                 text,
-  type                  text,
-  category              text,
-  is_active             boolean default true,
-  completed_at          timestamptz,
-  user_email            text,
-  is_taken_from_device  boolean default false,
-  image_url             text,
-  pill_count            integer default 0,
+  name                  text not null default '',
+  dosage                text not null default '',
+  frequency             text not null default '',
+  time                  text not null default '',
+  start_date            text not null default '',
+  end_date              text default null,
+  notes                 text default '',
+  type                  text default '',
+  category              text default '',
+  is_active             boolean not null default true,
+  completed_at          text default null,
+  user_email            text default null references public.users(email) on delete cascade,
+  is_taken_from_device  boolean not null default false,
+  image_url             text default null,
+  pill_count            integer not null default 0,
+  color                 bigint not null default 4280391411,
+  icon_codepoint        integer not null default 983880,
   created_at            timestamptz default now()
 );
 
+create index if not exists medicines_user_email_idx on public.medicines(user_email);
+
 -- ============================================================
 -- 3. MEDICINE LOGS
--- NOTE: same — no FK, plain text columns
 -- ============================================================
-create table medicine_logs (
-  id              uuid primary key default gen_random_uuid(),
-  medicine_id     text,
-  medicine_name   text,
-  dosage          text,
-  taken_at        timestamptz,
-  date            text,
-  user_email      text,
-  status          text default 'taken',
-  created_at      timestamptz default now()
+create table if not exists public.medicine_logs (
+  id            uuid default uuid_generate_v4() primary key,
+  medicine_id   text not null,
+  medicine_name text not null default '',
+  dosage        text not null default '',
+  taken_at      timestamptz not null default now(),
+  date          text not null default '',   -- 'YYYY-MM-DD'
+  user_email    text not null,
+  status        text not null default 'taken'
 );
+
+create index if not exists medicine_logs_user_email_idx on public.medicine_logs(user_email);
+create index if not exists medicine_logs_date_idx       on public.medicine_logs(date);
 
 -- ============================================================
 -- 4. GUARDIAN CONNECTIONS
 -- ============================================================
-create table guardian_connections (
-  id              uuid primary key default gen_random_uuid(),
-  patient_email   text not null,
-  patient_name    text,
-  guardian_email  text not null,
-  guardian_name   text,
-  status          text default 'accepted',
-  can_edit_medications boolean default false,
-  created_at      timestamptz default now(),
+create table if not exists public.guardian_connections (
+  id                   uuid default uuid_generate_v4() primary key,
+  patient_email        text not null,
+  patient_name         text not null default '',
+  guardian_email       text not null,
+  guardian_name        text not null default '',
+  status               text not null default 'accepted'
+                         check (status in ('pending','accepted','declined')),
+  can_edit_medications boolean not null default false,
+  created_at           timestamptz default now(),
+
   unique (patient_email, guardian_email)
 );
 
--- ============================================================
--- 5. SOS ALERTS
--- ============================================================
-create table sos_alerts (
-  id              uuid primary key default gen_random_uuid(),
-  patient_email   text not null,
-  patient_name    text,
-  message         text,
-  sent_at         timestamptz default now()
-);
+create index if not exists gc_patient_idx  on public.guardian_connections(patient_email);
+create index if not exists gc_guardian_idx on public.guardian_connections(guardian_email);
 
 -- ============================================================
--- 6. MEDICATION ACCESS REQUESTS
--- Patient sends a request to a guardian to allow medication editing
+-- 5. GUARDIAN REMINDERS
 -- ============================================================
-create table medication_access_requests (
-  id              uuid primary key default gen_random_uuid(),
+create table if not exists public.guardian_reminders (
+  id             uuid default uuid_generate_v4() primary key,
+  patient_email  text not null,
+  guardian_name  text not null default '',
+  medicine_name  text not null default '',
+  message        text not null default '',
+  shown          boolean not null default false,
+  created_at     timestamptz default now()
+);
+
+create index if not exists gr_patient_idx on public.guardian_reminders(patient_email);
+
+-- ============================================================
+-- 6. SOS ALERTS
+-- ============================================================
+create table if not exists public.sos_alerts (
+  id             uuid default uuid_generate_v4() primary key,
+  patient_email  text not null,
+  patient_name   text not null default '',
+  message        text not null default '',
+  sent_at        timestamptz not null default now()
+);
+
+create index if not exists sos_patient_idx on public.sos_alerts(patient_email);
+
+-- ============================================================
+-- 7. PATIENT ALARM ACTIONS
+-- ============================================================
+create table if not exists public.patient_alarm_actions (
+  id             uuid default uuid_generate_v4() primary key,
+  patient_email  text not null,
+  patient_name   text not null default '',
+  medicine_name  text not null default '',
+  action         text not null default '',   -- 'taken', 'snoozed', 'dismissed'
+  detail         text not null default '',
+  acted_at       timestamptz not null default now()
+);
+
+create index if not exists paa_patient_idx on public.patient_alarm_actions(patient_email);
+
+-- ============================================================
+-- 8. MEDICATION ACCESS REQUESTS
+-- ============================================================
+create table if not exists public.medication_access_requests (
+  id              uuid default uuid_generate_v4() primary key,
   patient_email   text not null,
-  patient_name    text,
+  patient_name    text not null default '',
   guardian_email  text not null,
-  status          text default 'pending', -- 'pending' | 'accepted' | 'declined'
+  status          text not null default 'pending'
+                    check (status in ('pending','accepted','declined')),
+  responded_at    timestamptz default null,
   created_at      timestamptz default now(),
-  responded_at    timestamptz,
+
   unique (patient_email, guardian_email)
 );
 
--- ============================================================
--- INDEXES
--- ============================================================
-create index on medicines (user_email);
-create index on medicine_logs (user_email);
-create index on medicine_logs (date);
-create index on guardian_connections (patient_email);
-create index on guardian_connections (guardian_email);
-create index on sos_alerts (patient_email);
-create index on medication_access_requests (guardian_email);
-create index on medication_access_requests (patient_email);
+create index if not exists mar_guardian_idx on public.medication_access_requests(guardian_email);
 
 -- ============================================================
--- ROW LEVEL SECURITY
--- App uses custom auth (not Supabase Auth), anon key only.
--- All filtering is done in the app by user_email.
--- ============================================================
-alter table users                enable row level security;
-alter table medicines            enable row level security;
-alter table medicine_logs        enable row level security;
-alter table guardian_connections enable row level security;
-alter table sos_alerts           enable row level security;
-alter table medication_access_requests enable row level security;
-
-create policy "anon_all" on users                for all to anon using (true) with check (true);
-create policy "anon_all" on medicines            for all to anon using (true) with check (true);
-create policy "anon_all" on medicine_logs        for all to anon using (true) with check (true);
-create policy "anon_all" on guardian_connections for all to anon using (true) with check (true);
-create policy "anon_all" on sos_alerts           for all to anon using (true) with check (true);
-create policy "anon_all" on medication_access_requests for all to anon using (true) with check (true);
-
--- ============================================================
--- STORAGE BUCKETS
+-- 9. STORAGE BUCKET — avatars
 -- ============================================================
 insert into storage.buckets (id, name, public)
 values ('avatars', 'avatars', true)
@@ -156,10 +176,81 @@ insert into storage.buckets (id, name, public)
 values ('medicine_images', 'medicine_images', true)
 on conflict (id) do nothing;
 
-drop policy if exists "Storage anon all" on storage.objects;
+-- ============================================================
+-- 10. ROW LEVEL SECURITY (RLS)
+-- ============================================================
 
-create policy "Storage anon all"
-on storage.objects for all
-to anon
-using (true)
-with check (true);
+-- Enable RLS on all tables
+alter table public.users                     enable row level security;
+alter table public.medicines                 enable row level security;
+alter table public.medicine_logs             enable row level security;
+alter table public.guardian_connections      enable row level security;
+alter table public.guardian_reminders        enable row level security;
+alter table public.sos_alerts                enable row level security;
+alter table public.patient_alarm_actions     enable row level security;
+alter table public.medication_access_requests enable row level security;
+
+-- ── users ────────────────────────────────────────────────────
+-- Allow anyone to read/write (app uses email+password auth, not Supabase Auth)
+create policy "users_all" on public.users
+  for all using (true) with check (true);
+
+-- ── medicines ────────────────────────────────────────────────
+create policy "medicines_all" on public.medicines
+  for all using (true) with check (true);
+
+-- ── medicine_logs ────────────────────────────────────────────
+create policy "medicine_logs_all" on public.medicine_logs
+  for all using (true) with check (true);
+
+-- ── guardian_connections ─────────────────────────────────────
+create policy "guardian_connections_all" on public.guardian_connections
+  for all using (true) with check (true);
+
+-- ── guardian_reminders ───────────────────────────────────────
+create policy "guardian_reminders_all" on public.guardian_reminders
+  for all using (true) with check (true);
+
+-- ── sos_alerts ───────────────────────────────────────────────
+create policy "sos_alerts_all" on public.sos_alerts
+  for all using (true) with check (true);
+
+-- ── patient_alarm_actions ────────────────────────────────────
+create policy "patient_alarm_actions_all" on public.patient_alarm_actions
+  for all using (true) with check (true);
+
+-- ── medication_access_requests ───────────────────────────────
+create policy "medication_access_requests_all" on public.medication_access_requests
+  for all using (true) with check (true);
+
+-- ============================================================
+-- 11. STORAGE POLICIES — avatars bucket
+-- ============================================================
+create policy "avatars_public_read" on storage.objects
+  for select using (bucket_id = 'avatars');
+
+create policy "avatars_upload" on storage.objects
+  for insert with check (bucket_id = 'avatars');
+
+create policy "avatars_update" on storage.objects
+  for update using (bucket_id = 'avatars');
+
+create policy "avatars_delete" on storage.objects
+  for delete using (bucket_id = 'avatars');
+
+-- ── medicine_images bucket ───────────────────────────────────
+create policy "medicine_images_public_read" on storage.objects
+  for select using (bucket_id = 'medicine_images');
+
+create policy "medicine_images_upload" on storage.objects
+  for insert with check (bucket_id = 'medicine_images');
+
+create policy "medicine_images_update" on storage.objects
+  for update using (bucket_id = 'medicine_images');
+
+create policy "medicine_images_delete" on storage.objects
+  for delete using (bucket_id = 'medicine_images');
+
+-- ============================================================
+-- DONE
+-- ============================================================

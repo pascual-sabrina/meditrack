@@ -1785,7 +1785,7 @@ class _NotificationPermissionScreenState extends State<NotificationPermissionScr
 
   static const _features = [
     (Icons.alarm_rounded,        'Timely reminders for every dose',          Color(0xFF29B6F6)),
-    (Icons.inventory_2_rounded,  'Low Stock Alerts so you never run out',    Color(0xFFFFA726)),
+
     (Icons.bar_chart_rounded,    'Weekly Health Reports on your progress',   Color(0xFF66BB6A)),
   ];
 
@@ -13514,56 +13514,6 @@ class _MedsScreenState extends State<MedsScreen>
             ),
           ),
 
-          // -- Low stock alert banner -----------------------
-          Builder(builder: (_) {
-            final lowStock = MedicineStore.medicines
-                .where((m) => m.isActive && m.isLowStock)
-                .toList();
-            if (lowStock.isEmpty) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.orange.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.orange.withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 34, height: 34,
-                      decoration: BoxDecoration(
-                        color: Colors.orange.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 18),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Low Stock Alert',
-                            style: TextStyle(
-                              fontSize: tp.fs(13),
-                              fontWeight: FontWeight.w700,
-                              color: Colors.orange.shade800,
-                            ),
-                          ),
-                          Text(
-                            lowStock.map((m) => '${m.name} (${m.pillCount} left)').join(', '),
-                            style: TextStyle(fontSize: tp.fs(11), color: Colors.orange.shade700),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
 
           // -- Medicine list --------------------------------
           Expanded(
@@ -13823,13 +13773,7 @@ class _MedCard extends StatelessWidget {
                                   med.category,
                                   color,
                                 ),
-                              if (med.pillCount > 0)
-                                _pill(
-                                  tp,
-                                  Icons.medication_rounded,
-                                  '${med.pillCount} pills',
-                                  med.isLowStock ? Colors.orange : Colors.teal,
-                                ),
+
                             ],
                           ),
                         ],
@@ -14181,7 +14125,6 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       _category = m.category.isNotEmpty ? m.category : null;
       _color = m.color;
       _icon = m.icon;
-      if (m.pillCount > 0) _pillCountCtrl.text = m.pillCount.toString();
       // Parse time
       final tp2 = m.time.split(' ');
       if (tp2.length == 2) {
@@ -15378,26 +15321,6 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                           hint: 'e.g. 500mg',
                           onChanged: (_) => setState(() {}),
                         ),
-                        field(
-                          'PILLS IN PILL BOX (optional)',
-                          _pillCountCtrl,
-                          hint: 'e.g. 30',
-                          keyboard: TextInputType.number,
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 14, top: 0),
-                          child: Row(
-                            children: [
-                              Icon(Icons.info_outline_rounded, size: 12, color: Colors.amber),
-                              const SizedBox(width: 5),
-                              Text(
-                                'Low stock alert triggers at =${Medicine.lowStockThreshold} pills.',
-                                style: TextStyle(fontSize: tp.fs(10), color: tp.textSecondary, fontStyle: FontStyle.italic),
-                              ),
-                            ],
-                          ),
-                        ),
-
                         // Auto-detected fields (read-only display)
                         Row(
                           children: [
