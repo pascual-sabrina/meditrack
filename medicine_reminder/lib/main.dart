@@ -15,6 +15,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -137,21 +138,27 @@ class ThemeProvider extends ChangeNotifier {
   bool missedDoseAlerts = true;
   // alarmSound: 0 = Default, 1 = From Files
   int alarmSoundIndex = 0;
-  static const List<String> alarmSoundLabels = ['Default', 'From Files'];
+  static const List<String> alarmSoundLabels = ['Default', 'Gentle'];
   bool vibration = true;
   // snoozeDuration slider
-  double snoozeDurationMin = 10; // 5?30 mins
-  int snoozeCount = 3; // 0?10 snoozes
+  double snoozeDurationMin = 10;
+  int snoozeCount = 3;
 
   // -- Reminder Settings ---------------------------------
   bool autoSnooze = false;
   bool repeatUntilTaken = true;
-  // notificationVolume: 0?10 steps (0%?100%)
   static const int volumeSteps = 11;
-  int notificationVolumeIndex = 8; // default ~80%
+  int notificationVolumeIndex = 8;
   static const List<String> volumeLabels = [
     '0%', '10%', '20%', '30%', '40%', '50%', '60%', '70%', '80%', '90%', '100%',
   ];
+
+  // -- Notification Methods & Frequency ------------------
+  bool pushEnabled = true;   // push notifications on/off
+  bool smsEnabled  = false;  // SMS alerts on/off
+  bool emailEnabled = false; // Email alerts on/off
+  // 0=Instant, 1=Every 1 hour, 2=Daily digest
+  int alertFrequency = 0;
 
   // -- Personalization -----------------------------------
   // language index
@@ -204,6 +211,10 @@ class ThemeProvider extends ChangeNotifier {
     await prefs.setBool('repeatUntilTaken', repeatUntilTaken);
     await prefs.setInt('notificationVolumeIndex', notificationVolumeIndex);
     await prefs.setInt('languageIndex', languageIndex);
+    await prefs.setBool('pushEnabled', pushEnabled);
+    await prefs.setBool('smsEnabled', smsEnabled);
+    await prefs.setBool('emailEnabled', emailEnabled);
+    await prefs.setInt('alertFrequency', alertFrequency);
     final lockKeySave = UserDatabase.currentUser?.email.toLowerCase() ?? 'guest';
     await prefs.setInt('appLockMode_$lockKeySave', appLockMode);
     await prefs.setString('appLockPin_$lockKeySave', appLockPin);
@@ -223,6 +234,10 @@ class ThemeProvider extends ChangeNotifier {
     repeatUntilTaken = prefs.getBool('repeatUntilTaken') ?? true;
     notificationVolumeIndex = prefs.getInt('notificationVolumeIndex') ?? 8;
     languageIndex = prefs.getInt('languageIndex') ?? 0;
+    pushEnabled = prefs.getBool('pushEnabled') ?? true;
+    smsEnabled  = prefs.getBool('smsEnabled')  ?? false;
+    emailEnabled = prefs.getBool('emailEnabled') ?? false;
+    alertFrequency = prefs.getInt('alertFrequency') ?? 0;
     final lockKeyLoad = UserDatabase.currentUser?.email.toLowerCase() ?? 'guest';
     appLockMode = prefs.getInt('appLockMode_$lockKeyLoad') ?? 0;
     appLockPin = prefs.getString('appLockPin_$lockKeyLoad') ?? '';
@@ -7994,7 +8009,7 @@ Widget _sSubRow(
                   ],
                 ),
               ),
-              ?trailing,
+              if (trailing != null) trailing,
             ],
           ),
         ),
@@ -8029,30 +8044,6 @@ Widget _sSubToggle(bool val, void Function(bool) onChange) => Transform.scale(
     onChanged: onChange,
     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
   ),
-);
-
-Widget _comingSoonBadge() => Container(
-  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-  decoration: BoxDecoration(
-    color: Colors.orange.withValues(alpha: 0.12),
-    borderRadius: BorderRadius.circular(8),
-    border: Border.all(color: Colors.orange.withValues(alpha: 0.4)),
-  ),
-  child: const Text('Soon', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.orange, letterSpacing: 0.3)),
-);
-
-Widget _comingSoonBanner(ThemeProvider tp, String message) => Container(
-  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-  decoration: BoxDecoration(
-    color: Colors.orange.withValues(alpha: 0.07),
-    borderRadius: BorderRadius.circular(12),
-    border: Border.all(color: Colors.orange.withValues(alpha: 0.25)),
-  ),
-  child: Row(children: [
-    const Icon(Icons.info_outline_rounded, color: Colors.orange, size: 16),
-    const SizedBox(width: 8),
-    Expanded(child: Text(message, style: TextStyle(fontSize: tp.fs(12), color: Colors.orange.shade700))),
-  ]),
 );
 
 
@@ -8160,10 +8151,12 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
   late final VoidCallback _listener;
   StreamSubscription<double>? _volSub;
 
-  bool _pushEnabled = true;
-  int _alertFreq = 0;
   static const _freqLabels = ['Instant', 'Every 1 hour', 'Daily digest'];
-  static const _freqSubtitles = ['Notify as soon as an event occurs', 'Bundle alerts and send every hour', 'Send a daily summary each morning'];
+  static const _freqSubtitles = [
+    'Notify as soon as the medicine time is reached',
+    'Bundle alerts and remind once per hour window',
+    'Send a single digest at 8:00 AM with all medicines for the day',
+  ];
 
   @override
   void initState() {
@@ -8198,6 +8191,43 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     super.dispose();
   }
 
+  // Send a real SMS via the native SMS app
+  Future<void> _sendTestSms(BuildContext context) async {
+    final user = UserDatabase.currentUser;
+    final phone = user?.phone ?? '';
+    final name = user?.firstName ?? 'User';
+    final msg = 'MediTrack: Hi $name, this is a test medication reminder from MediTrack.';
+    if (phone.isNotEmpty) {
+      final uri = Uri(scheme: 'sms', path: phone, queryParameters: {'body': msg});
+      try {
+        await launchUrl(uri);
+      } catch (_) {
+        await Share.share(msg, subject: 'MediTrack Reminder');
+      }
+    } else {
+      await Share.share(msg, subject: 'MediTrack Reminder');
+    }
+  }
+
+  // Send a real email via the native email app
+  Future<void> _sendTestEmail(BuildContext context) async {
+    final user = UserDatabase.currentUser;
+    final email = user?.email ?? '';
+    final name = user?.firstName ?? 'User';
+    final subject = Uri.encodeComponent('MediTrack Medication Reminder');
+    final body = Uri.encodeComponent('Hi $name,\n\nThis is a test medication reminder from MediTrack.\n\nPlease remember to take your medicines on time.\n\n— MediTrack');
+    if (email.isNotEmpty) {
+      final uri = Uri.parse('mailto:$email?subject=$subject&body=$body');
+      try {
+        await launchUrl(uri);
+      } catch (_) {
+        await Share.share('MediTrack Reminder: Hi $name, please take your medicines on time.', subject: 'MediTrack Reminder');
+      }
+    } else {
+      await Share.share('MediTrack Reminder: Hi $name, please take your medicines on time.', subject: 'MediTrack Reminder');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tp = themeProvider;
@@ -8206,10 +8236,14 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     return _SettingsSubScreen(
       title: 'Notification Settings',
       children: [
+
+        // ── MEDICATION REMINDER ALERTS ──────────────────────
+        Text('MEDICATION REMINDER ALERTS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
         _sSubCard(tp, [
           _sSubRow(tp,
             icon: Icons.notifications_active_rounded,
-            label: 'Medicine Reminders',
+            label: 'Medication Reminder Alerts',
             subtitle: 'Notify when it\'s time to take medicine',
             iconBg: Colors.blueAccent.withValues(alpha: 0.10),
             iconColor: Colors.blueAccent,
@@ -8218,7 +8252,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           _sSubRow(tp,
             icon: Icons.warning_amber_rounded,
             label: 'Missed Dose Alerts',
-            subtitle: 'Notify guardians when a dose is missed',
+            subtitle: 'Notify when a patient skips their medication',
             iconBg: Colors.orange.withValues(alpha: 0.10),
             iconColor: Colors.orange,
             trailing: _sSubToggle(tp.missedDoseAlerts, (v) { tp.update(() => tp.missedDoseAlerts = v); setState(() {}); }),
@@ -8233,6 +8267,8 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
             showDivider: false,
           ),
         ]),
+
+        // ── NOTIFICATION VOLUME ─────────────────────────────
         const SizedBox(height: 24),
         Text('NOTIFICATION VOLUME', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 10),
@@ -8301,67 +8337,114 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
             ),
           ),
         ),
+
+        // ── ALERT SOUND SELECTION ───────────────────────────
         const SizedBox(height: 24),
-        Text('ALARM SOUND', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
-        const SizedBox(height: 10),
+        Text('ALERT SOUND SELECTION', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('Default uses the system alarm tone. Gentle plays a soft 3-beep tone.', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+        ),
         _sSubCard(tp, [
-          ...ThemeProvider.alarmSoundLabels.asMap().entries.map((e) {
-            final selected = tp.alarmSoundIndex == e.key;
-            return _sSubRow(tp,
-              icon: selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
-              label: e.value,
-              iconBg: selected ? Colors.purple.withValues(alpha: 0.15) : Colors.purple.withValues(alpha: 0.08),
-              iconColor: selected ? Colors.purple : tp.textSecondary,
-              trailing: selected ? Icon(Icons.check_rounded, color: Colors.purple, size: 18) : null,
-              onTap: () { tp.update(() => tp.alarmSoundIndex = e.key); setState(() {}); },
-              showDivider: e.key < ThemeProvider.alarmSoundLabels.length - 1,
-            );
-          }),
+          _sSubRow(tp,
+            icon: tp.alarmSoundIndex == 0 ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+            label: 'Default',
+            subtitle: 'System alarm sound',
+            iconBg: tp.alarmSoundIndex == 0 ? Colors.purple.withValues(alpha: 0.15) : Colors.purple.withValues(alpha: 0.08),
+            iconColor: tp.alarmSoundIndex == 0 ? Colors.purple : tp.textSecondary,
+            trailing: tp.alarmSoundIndex == 0 ? const Icon(Icons.check_rounded, color: Colors.purple, size: 18) : null,
+            onTap: () { tp.update(() => tp.alarmSoundIndex = 0); setState(() {}); },
+          ),
+          _sSubRow(tp,
+            icon: tp.alarmSoundIndex == 1 ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+            label: 'Gentle',
+            subtitle: 'Soft ascending 3-beep tone',
+            iconBg: tp.alarmSoundIndex == 1 ? Colors.purple.withValues(alpha: 0.15) : Colors.purple.withValues(alpha: 0.08),
+            iconColor: tp.alarmSoundIndex == 1 ? Colors.purple : tp.textSecondary,
+            trailing: tp.alarmSoundIndex == 1 ? const Icon(Icons.check_rounded, color: Colors.purple, size: 18) : null,
+            onTap: () { tp.update(() => tp.alarmSoundIndex = 1); setState(() {}); },
+            showDivider: false,
+          ),
         ]),
 
+        // ── NOTIFICATION METHODS ────────────────────────────
         const SizedBox(height: 24),
         Text('NOTIFICATION METHODS', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
         const SizedBox(height: 4),
-        _comingSoonBanner(tp, 'Email and SMS delivery coming in a future update.'),
-        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('Choose how you receive medication alerts.', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+        ),
         _sSubCard(tp, [
           _sSubRow(tp,
             icon: Icons.notifications_rounded,
             label: 'Push Notification',
-            subtitle: 'In-app and device alerts',
+            subtitle: tp.pushEnabled ? 'Active — device alerts enabled' : 'Disabled — tap to enable',
             iconBg: Colors.blueAccent.withValues(alpha: 0.10),
             iconColor: Colors.blueAccent,
-            trailing: _sSubToggle(_pushEnabled, (v) => setState(() => _pushEnabled = v)),
+            trailing: _sSubToggle(tp.pushEnabled, (v) { tp.update(() => tp.pushEnabled = v); setState(() {}); }),
+          ),
+          _sSubRow(tp,
+            icon: Icons.sms_rounded,
+            label: 'SMS',
+            subtitle: tp.smsEnabled ? 'Tap Send to open your SMS app' : 'Off — enable to send SMS alerts',
+            iconBg: Colors.green.withValues(alpha: 0.10),
+            iconColor: Colors.green,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (tp.smsEnabled)
+                GestureDetector(
+                  onTap: () => _sendTestSms(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.green.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('Send', style: TextStyle(fontSize: tp.fs(11), color: Colors.green, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              _sSubToggle(tp.smsEnabled, (v) { tp.update(() => tp.smsEnabled = v); setState(() {}); }),
+            ]),
           ),
           _sSubRow(tp,
             icon: Icons.email_rounded,
             label: 'Email',
-            subtitle: 'Coming soon - alerts sent to your email',
-            iconBg: Colors.teal.withValues(alpha: 0.08),
-            iconColor: tp.textSecondary,
-            trailing: _comingSoonBadge(),
-            showDivider: false,
-          ),
-        ]),
-        const SizedBox(height: 8),
-        _sSubCard(tp, [
-          _sSubRow(tp,
-            icon: Icons.sms_rounded,
-            label: 'SMS',
-            subtitle: 'Coming soon - alerts sent via text message',
-            iconBg: Colors.green.withValues(alpha: 0.08),
-            iconColor: tp.textSecondary,
-            trailing: _comingSoonBadge(),
+            subtitle: tp.emailEnabled ? 'Tap Send to open your email app' : 'Off — enable to send email alerts',
+            iconBg: Colors.teal.withValues(alpha: 0.10),
+            iconColor: Colors.teal,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (tp.emailEnabled)
+                GestureDetector(
+                  onTap: () => _sendTestEmail(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('Send', style: TextStyle(fontSize: tp.fs(11), color: Colors.teal, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              _sSubToggle(tp.emailEnabled, (v) { tp.update(() => tp.emailEnabled = v); setState(() {}); }),
+            ]),
             showDivider: false,
           ),
         ]),
 
+        // ── ALERT FREQUENCY ─────────────────────────────────
         const SizedBox(height: 24),
         Text('ALERT FREQUENCY', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
-        const SizedBox(height: 10),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('Controls when the alarm checker fires reminders.', style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary)),
+        ),
         _sSubCard(tp, [
           ..._freqLabels.asMap().entries.map((e) {
-            final selected = _alertFreq == e.key;
+            final selected = tp.alertFrequency == e.key;
             return _sSubRow(tp,
               icon: selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
               label: _freqLabels[e.key],
@@ -8369,7 +8452,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
               iconBg: selected ? Colors.indigo.withValues(alpha: 0.15) : Colors.indigo.withValues(alpha: 0.08),
               iconColor: selected ? Colors.indigo : tp.textSecondary,
               trailing: selected ? const Icon(Icons.check_rounded, color: Colors.indigo, size: 18) : null,
-              onTap: () => setState(() => _alertFreq = e.key),
+              onTap: () { tp.update(() => tp.alertFrequency = e.key); setState(() {}); },
               showDivider: e.key < _freqLabels.length - 1,
             );
           }),

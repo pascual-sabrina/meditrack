@@ -38,6 +38,7 @@ dependencies:
   volume_controller: ^2.0.6
   qr_flutter: ^4.1.0
   share_plus: ^10.1.4
+  url_launcher: ^6.3.1
   mobile_scanner: ^6.0.5
   flutter_local_notifications: ^18.0.1
   timezone: ^0.9.4

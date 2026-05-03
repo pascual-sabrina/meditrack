@@ -52,6 +52,26 @@ Future<void> initAlarmService() async {
     onDidReceiveNotificationResponse: _onNotifTap,
     onDidReceiveBackgroundNotificationResponse: _onNotifTapBackground,
   );
+
+  // Pre-create both notification channels so Android registers the sounds
+  final plugin = _notifPlugin.resolvePlatformSpecificImplementation<
+      AndroidFlutterLocalNotificationsPlugin>();
+  await plugin?.createNotificationChannel(const AndroidNotificationChannel(
+    'med_alarm_channel',
+    'Medicine Alarms',
+    description: 'Alerts when it is time to take medicine',
+    importance: Importance.max,
+    playSound: true,
+  ));
+  await plugin?.createNotificationChannel(AndroidNotificationChannel(
+    'med_alarm_gentle',
+    'Medicine Alarms (Gentle)',
+    description: 'Gentle tone alerts when it is time to take medicine',
+    importance: Importance.max,
+    playSound: true,
+    sound: const RawResourceAndroidNotificationSound('gentle_alarm'),
+  ));
+
   _log('Alarm service initialized');
 }
 
@@ -99,17 +119,33 @@ Future<void> _scheduleNotification({
   required tz.TZDateTime scheduledTime,
   required String payload,
 }) async {
+  // Respect push enabled setting
+  if (!themeProvider.pushEnabled) return;
+
+  final tp = themeProvider;
+  final useGentleSound = tp.alarmSoundIndex == 1;
+
+  // Use a separate channel for the gentle sound so Android picks up the right audio
+  final channelId   = useGentleSound ? 'med_alarm_gentle' : 'med_alarm_channel';
+  final channelName = useGentleSound ? 'Medicine Alarms (Gentle)' : 'Medicine Alarms';
+  final soundSource = useGentleSound
+      ? const RawResourceAndroidNotificationSound('gentle_alarm')
+      : null; // null = system default
+
   final androidDetails = AndroidNotificationDetails(
-    'med_alarm_channel',
-    'Medicine Alarms',
+    channelId,
+    channelName,
     channelDescription: 'Alerts when it is time to take medicine',
     importance: Importance.max,
     priority: Priority.max,
     fullScreenIntent: true,
     category: AndroidNotificationCategory.alarm,
     playSound: true,
-    enableVibration: true,
-    vibrationPattern: Int64List.fromList([0, 500, 200, 500, 200, 500]),
+    sound: soundSource,
+    enableVibration: tp.vibration,
+    vibrationPattern: tp.vibration
+        ? Int64List.fromList([0, 500, 200, 500, 200, 500])
+        : null,
     ongoing: false,
     autoCancel: true,
   );
@@ -265,15 +301,34 @@ Future<void> _checkAndShowAlarm(BuildContext context, String role) async {
   // Check each medicine
   for (final med in MedicineStore.medicines) {
     if (!med.isActive) continue;
+
+    // Respect the Medication Reminder Alerts toggle
+    if (!themeProvider.medicineReminders) continue;
+
     final medMins = _parseMins(med.time);
     final diff = (nowMins - medMins).abs();
     final alarmKey = '${med.id}_${todayKey}_$medMins';
 
     _log('  Med=${med.name} time=${med.time} diff=${diff}min taken=${takenNames.contains(med.name)}');
 
-    if (diff <= 3 && !takenNames.contains(med.name) && !_firedAlarms.containsKey(alarmKey)) {
+    // Alert frequency: 0=Instant (±3 min), 1=Every 1 hour (fire once per hour window), 2=Daily digest (fire once at 8am)
+    bool shouldFire = false;
+    final freq = themeProvider.alertFrequency;
+    if (freq == 0) {
+      // Instant — fire within ±3 minutes of scheduled time
+      shouldFire = diff <= 3;
+    } else if (freq == 1) {
+      // Every 1 hour — fire if within the current hour window of the scheduled time
+      final hourWindow = (nowMins ~/ 60) == (medMins ~/ 60);
+      shouldFire = hourWindow && diff <= 30;
+    } else if (freq == 2) {
+      // Daily digest — fire once at 8:00 AM with all medicines for the day
+      shouldFire = now.hour == 8 && now.minute < 3;
+    }
+
+    if (shouldFire && !takenNames.contains(med.name) && !_firedAlarms.containsKey(alarmKey)) {
       _firedAlarms[alarmKey] = now;
-      _log('  → FIRING patient alarm for ${med.name}');
+      _log('  → FIRING patient alarm for ${med.name} (freq=$freq)');
       if (context.mounted) {
         _showPatientAlarmOverlay(context, med);
       }
@@ -525,9 +580,9 @@ void _showPatientAlarmOverlay(BuildContext context, Medicine med) {
   showGeneralDialog(
     context: context, barrierDismissible: false, barrierColor: Colors.black87,
     transitionDuration: const Duration(milliseconds: 300),
-    transitionBuilder: (_, anim, __, child) => ScaleTransition(
+    transitionBuilder: (_, anim, _, child) => ScaleTransition(
       scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack), child: child),
-    pageBuilder: (ctx, _, __) => _PatientAlarmDialog(med: med),
+    pageBuilder: (ctx, _, _) => _PatientAlarmDialog(med: med),
   );
 }
 
@@ -592,11 +647,13 @@ class _PatientAlarmDialogState extends State<_PatientAlarmDialog>
         detail: '${me.fullName} snoozed ${widget.med.name} for $minutes minutes',
       );
     }
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text('Snoozed for $minutes minutes'),
       backgroundColor: Colors.orange, behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       duration: const Duration(seconds: 2)));
+    }
   }
 
   @override
@@ -615,7 +672,7 @@ class _PatientAlarmDialogState extends State<_PatientAlarmDialog>
         ),
         padding: const EdgeInsets.all(28),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          AnimatedBuilder(animation: _pulse, builder: (_, __) => Container(
+          AnimatedBuilder(animation: _pulse, builder: (_, _) => Container(
             width: 90, height: 90,
             decoration: BoxDecoration(shape: BoxShape.circle,
               color: color.withValues(alpha: 0.1 + _pulse.value * 0.15),
@@ -684,9 +741,9 @@ void _showGuardianAlarmOverlay(BuildContext context, {
   showGeneralDialog(
     context: context, barrierDismissible: false, barrierColor: Colors.black87,
     transitionDuration: const Duration(milliseconds: 300),
-    transitionBuilder: (_, anim, __, child) => ScaleTransition(
+    transitionBuilder: (_, anim, _, child) => ScaleTransition(
       scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack), child: child),
-    pageBuilder: (ctx, _, __) => _GuardianAlarmDialog(
+    pageBuilder: (ctx, _, _) => _GuardianAlarmDialog(
       patientName: patientName, patientEmail: patientEmail,
       medName: medName, dosage: dosage, medTime: medTime),
   );
@@ -727,12 +784,14 @@ class _GuardianAlarmDialogState extends State<_GuardianAlarmDialog>
         'message': '${UserDatabase.currentUser?.fullName ?? 'Your guardian'} is reminding you to take ${widget.medName}',
       });
       _log('Reminder sent to ${widget.patientEmail} for ${widget.medName}');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: const Row(children: [
           Icon(Icons.send_rounded, color: Colors.white, size: 18), SizedBox(width: 8), Text('Reminder sent')]),
         backgroundColor: Colors.teal, behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         duration: const Duration(seconds: 2)));
+      }
     } catch (e) { _log('Remind error: $e'); }
     setState(() => _sending = false);
     if (mounted) Navigator.of(context).pop();
@@ -770,7 +829,7 @@ class _GuardianAlarmDialogState extends State<_GuardianAlarmDialog>
         ),
         padding: const EdgeInsets.all(28),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          AnimatedBuilder(animation: _pulse, builder: (_, __) => Container(
+          AnimatedBuilder(animation: _pulse, builder: (_, _) => Container(
             width: 90, height: 90,
             decoration: BoxDecoration(shape: BoxShape.circle,
               color: Colors.teal.withValues(alpha: 0.1 + _pulse.value * 0.15),
