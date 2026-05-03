@@ -8138,6 +8138,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               child: Column(children: [
+                sRow(icon: Icons.manage_accounts_rounded, label: 'Account Management', subtitle: 'Profile, accounts, password, sign out', iconBg: Colors.indigo.withValues(alpha: 0.10), iconColor: Colors.indigo, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountManagementScreen())).then((_) => setState(() {}))),
                 sRow(icon: Icons.notifications_active_rounded, label: 'Notification Settings', subtitle: 'Reminders, missed dose alerts, sound, volume', iconBg: Colors.blueAccent.withValues(alpha: 0.10), iconColor: Colors.blueAccent, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationSettingsScreen())).then((_) => setState(() {}))),
                 sRow(icon: Icons.snooze_rounded, label: 'Reminder Intervals', subtitle: 'Schedule, interval type, meal timing', iconBg: Colors.orange.withValues(alpha: 0.10), iconColor: Colors.orange, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReminderIntervalsScreen())).then((_) => setState(() {}))),
                 sRow(icon: Icons.palette_rounded, label: 'Personalization', subtitle: 'Theme, font size', iconBg: Colors.purple.withValues(alpha: 0.10), iconColor: Colors.purple, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PersonalizationScreen())).then((_) => setState(() {}))),
@@ -8150,6 +8151,361 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ]),
+    );
+  }
+}
+
+// -- 0. ACCOUNT MANAGEMENT ------------------------------------
+class AccountManagementScreen extends StatefulWidget {
+  const AccountManagementScreen({super.key});
+  @override
+  State<AccountManagementScreen> createState() => _AccountManagementScreenState();
+}
+
+class _AccountManagementScreenState extends State<AccountManagementScreen> {
+  late final VoidCallback _themeListener;
+  Uint8List? _profileImageBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeListener = () { if (mounted) setState(() {}); };
+    themeProvider.addListener(_themeListener);
+    _loadPhoto();
+  }
+
+  @override
+  void dispose() {
+    themeProvider.removeListener(_themeListener);
+    super.dispose();
+  }
+
+  Future<void> _loadPhoto() async {
+    final user = UserDatabase.currentUser;
+    if (user == null || user.photoUrl.isEmpty) return;
+    try {
+      final uid = supabase.auth.currentUser?.id;
+      final folder = (uid != null && uid.isNotEmpty)
+          ? uid
+          : user.email.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+      final bytes = await supabase.storage.from('avatars').download('$folder/avatar.jpg');
+      if (mounted) setState(() => _profileImageBytes = bytes);
+    } catch (_) {}
+  }
+
+  void _confirmLogout(BuildContext context) {
+    final tp = themeProvider;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          Container(width: 64, height: 64,
+            decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.12), shape: BoxShape.circle),
+            child: const Icon(Icons.logout_rounded, color: Colors.orange, size: 32)),
+          const SizedBox(height: 16),
+          Text('Log Out?', style: TextStyle(fontSize: tp.fs(17), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+          const SizedBox(height: 8),
+          Text('You will need to log in again to access your account.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5)),
+          const SizedBox(height: 24),
+          Row(children: [
+            Expanded(child: OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: tp.textSecondary,
+                side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14))),
+            )),
+            const SizedBox(width: 12),
+            Expanded(child: ElevatedButton(
+              onPressed: () async {
+                Navigator.of(context).pop();
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.remove('session_email');
+                await prefs.remove('session_role');
+                UserDatabase.currentUser = null;
+                themeProvider.appLockMode = 0;
+                themeProvider.appLockPin = '';
+                MedicineStore.medicines.clear();
+                if (context.mounted) {
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (_) => const AuthScreen()),
+                    (route) => false,
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text('Log Out', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+            )),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  void _confirmDeleteAccount(BuildContext context) {
+    final tp = themeProvider;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          Container(width: 64, height: 64,
+            decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.12), shape: BoxShape.circle),
+            child: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 32)),
+          const SizedBox(height: 16),
+          Text('Delete Account?', style: TextStyle(fontSize: tp.fs(17), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+          const SizedBox(height: 8),
+          Text('This will permanently delete your account, all medicines, and history. This cannot be undone.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: tp.fs(13), color: tp.textSecondary, height: 1.5)),
+          const SizedBox(height: 24),
+          Row(children: [
+            Expanded(child: OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: tp.textSecondary,
+                side: BorderSide(color: tp.textSecondary.withValues(alpha: 0.3)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text('Cancel', style: TextStyle(fontSize: tp.fs(14))),
+            )),
+            const SizedBox(width: 12),
+            Expanded(child: ElevatedButton(
+              onPressed: () async {
+                Navigator.of(context).pop();
+                final u = UserDatabase.currentUser;
+                if (u == null) return;
+                final email = u.email.toLowerCase();
+                final role = u.role;
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Deleting account...'), duration: Duration(seconds: 10)));
+                try {
+                  await supabase.from('medicine_logs').delete().eq('user_email', email);
+                  await supabase.from('medicines').delete().eq('user_email', email);
+                  try {
+                    final uid = supabase.auth.currentUser?.id;
+                    final folder = (uid != null && uid.isNotEmpty)
+                        ? uid : email.replaceAll(RegExp(r'[^a-z0-9]'), '_');
+                    await supabase.storage.from('avatars').remove(['$folder/avatar.jpg']);
+                  } catch (_) {}
+                  await supabase.from('users').delete().eq('email', email).eq('role', role);
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.remove('session_email');
+                  await prefs.remove('session_role');
+                  UserDatabase.removeFromDevice(u);
+                  UserDatabase.accounts.remove(UserDatabase.key(email, role));
+                  UserDatabase.currentUser = null;
+                  themeProvider.appLockMode = 0;
+                  themeProvider.appLockPin = '';
+                  MedicineStore.medicines.clear();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const AuthScreen()),
+                      (r) => false,
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Delete failed: $e'), backgroundColor: Colors.redAccent));
+                  }
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text('Delete', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w700)),
+            )),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = themeProvider;
+    final user = UserDatabase.currentUser;
+    final fullName = user?.fullName ?? 'User';
+    final email = user?.email ?? '';
+    final role = user?.role ?? '';
+    final initials = fullName.trim().split(' ')
+        .map((w) => w.isNotEmpty ? w[0].toUpperCase() : '').take(2).join();
+
+    return _SettingsSubScreen(
+      title: 'Account Management',
+      children: [
+        // ── CURRENT ACCOUNT CARD ────────────────────────────
+        GestureDetector(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))
+              .then((_) { _loadPhoto(); setState(() {}); }),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: tp.isDark ? Colors.white.withValues(alpha: 0.06) : const Color(0xFFF0F6FF),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: tp.isDark ? Colors.white.withValues(alpha: 0.10) : const Color(0xFFBDD8F5),
+              ),
+            ),
+            child: Row(children: [
+              Container(
+                width: 56, height: 56,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: _profileImageBytes == null
+                      ? const LinearGradient(
+                          colors: [Color(0xFF1565C0), Color(0xFF42A5F5)],
+                          begin: Alignment.topLeft, end: Alignment.bottomRight)
+                      : null,
+                  boxShadow: [BoxShadow(color: const Color(0xFF1565C0).withValues(alpha: 0.3), blurRadius: 10, offset: const Offset(0, 3))],
+                ),
+                child: ClipOval(
+                  child: _profileImageBytes != null
+                      ? Image.memory(_profileImageBytes!, fit: BoxFit.cover)
+                      : Center(child: Text(initials.isNotEmpty ? initials : 'U',
+                          style: TextStyle(color: Colors.white, fontSize: tp.fs(20), fontWeight: FontWeight.bold))),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(fullName, style: TextStyle(fontSize: tp.fs(15), fontWeight: FontWeight.bold, color: tp.textPrimary)),
+                const SizedBox(height: 2),
+                Text(email, style: TextStyle(fontSize: tp.fs(12), color: tp.textSecondary), overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: Colors.blueAccent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                  child: Text(role, style: TextStyle(fontSize: tp.fs(10), color: tp.accentText, fontWeight: FontWeight.w700)),
+                ),
+              ])),
+              Icon(Icons.edit_rounded, color: tp.textSecondary, size: 18),
+            ]),
+          ),
+        ),
+
+        // ── ACCOUNT ACTIONS ─────────────────────────────────
+        const SizedBox(height: 20),
+        Text('ACCOUNT', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
+        _sSubCard(tp, [
+          _sSubRow(tp,
+            icon: Icons.person_rounded,
+            label: 'Edit Profile',
+            subtitle: 'Name, photo, health info, emergency contact',
+            iconBg: Colors.indigo.withValues(alpha: 0.10),
+            iconColor: Colors.indigo,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))
+                .then((_) { _loadPhoto(); setState(() {}); }),
+          ),
+          _sSubRow(tp,
+            icon: Icons.lock_reset_rounded,
+            label: 'Change Password',
+            subtitle: 'Update your account password',
+            iconBg: Colors.deepPurple.withValues(alpha: 0.10),
+            iconColor: Colors.deepPurple,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
+          ),
+          _sSubRow(tp,
+            icon: Icons.swap_horiz_rounded,
+            label: 'Switch Account',
+            subtitle: 'Switch between accounts on this device',
+            iconBg: Colors.teal.withValues(alpha: 0.10),
+            iconColor: Colors.teal,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SwitchAccountScreen()))
+                .then((_) => setState(() {})),
+          ),
+          _sSubRow(tp,
+            icon: Icons.person_add_rounded,
+            label: 'Add Account',
+            subtitle: 'Create a new account on this device',
+            iconBg: Colors.green.withValues(alpha: 0.10),
+            iconColor: Colors.green,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const CreateAccountScreen(isAddAccountMode: true)))
+                .then((_) => setState(() {})),
+            showDivider: false,
+          ),
+        ]),
+
+        // ── SESSION ─────────────────────────────────────────
+        const SizedBox(height: 20),
+        Text('SESSION', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w700, color: tp.sectionLabel, letterSpacing: 1.1)),
+        const SizedBox(height: 10),
+        _sSubCard(tp, [
+          _sSubRow(tp,
+            icon: Icons.logout_rounded,
+            label: 'Log Out',
+            subtitle: 'Sign out of your current account',
+            iconBg: Colors.orange.withValues(alpha: 0.10),
+            iconColor: Colors.orange,
+            trailing: Icon(Icons.chevron_right_rounded, color: tp.textSecondary, size: 18),
+            onTap: () => _confirmLogout(context),
+            showDivider: false,
+          ),
+        ]),
+
+        // ── DANGER ZONE ─────────────────────────────────────
+        const SizedBox(height: 20),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.red.withValues(alpha: tp.isDark ? 0.10 : 0.05),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.red.withValues(alpha: 0.4), width: 1.5),
+          ),
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.warning_rounded, color: Colors.redAccent, size: 18),
+              const SizedBox(width: 8),
+              Text('DANGER ZONE', style: TextStyle(fontSize: tp.fs(11), fontWeight: FontWeight.w800, color: Colors.redAccent, letterSpacing: 1.1)),
+            ]),
+            const SizedBox(height: 4),
+            Text('These actions are permanent and cannot be undone.',
+                style: TextStyle(fontSize: tp.fs(11), color: tp.textSecondary)),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.delete_forever_rounded, size: 18),
+                label: Text('Delete Account', style: TextStyle(fontSize: tp.fs(14), fontWeight: FontWeight.w600)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.redAccent,
+                  side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.5)),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () => _confirmDeleteAccount(context),
+              ),
+            ),
+          ]),
+        ),
+      ],
     );
   }
 }
