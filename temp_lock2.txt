@@ -1,0 +1,15 @@
+﻿tSetSheet(() {});
+            setState(() {});
+            Navigator.pop(context);
+            _showCenterDialog(
+              context,
+              icon: Icons.lock_rounded,
+              iconColor: Colors.deepPurple,
+              title: 'App Lock Enabled',
+              message: '$pinLength-digit PIN has been set successfully.',
+              onDismiss: () {},
+            );
+          } else {
+            setSheet(() {
+              errorMsg = 'PINs do not match. Try again.';
+

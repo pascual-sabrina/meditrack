@@ -731,13 +731,19 @@ void _showAppLockSheetStandalone(BuildContext context) {
             });
             parentSetSheet(() {});
             Navigator.pop(context);
-            _showCenterDialog(
-              context,
-              icon: Icons.lock_rounded,
-              iconColor: Colors.deepPurple,
-              title: 'App Lock Enabled',
-              message: '$pinLength-digit PIN has been set successfully.',
-              onDismiss: () {},
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(children: [
+                  const Icon(Icons.lock_rounded, color: Colors.white, size: 18),
+                  const SizedBox(width: 10),
+                  Text('${pinLength}-digit PIN saved. App lock is ON.',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                ]),
+                backgroundColor: Colors.deepPurple,
+                behavior: SnackBarBehavior.floating,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                duration: const Duration(seconds: 3),
+              ),
             );
           } else {
             setSheet(() {
@@ -859,14 +865,20 @@ void _showAppLockSheetStandalone(BuildContext context) {
               tp.update(() => tp.appLockMode = 3);
               parentSetSheet(() {});
               Navigator.pop(context);
-              _showCenterDialog(
-                context,
-                icon: Icons.fingerprint_rounded,
-                iconColor: Colors.teal,
-                title: 'Fingerprint Enabled',
-                message: 'App lock via fingerprint has been enabled.',
-                onDismiss: () {},
-              );
+ScaffoldMessenger.of(context).showSnackBar(
+  SnackBar(
+    content: Row(children: [
+      const Icon(Icons.fingerprint_rounded, color: Colors.white, size: 18),
+      const SizedBox(width: 10),
+      const Text('Fingerprint lock enabled.',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+    ]),
+    backgroundColor: Colors.teal,
+    behavior: SnackBarBehavior.floating,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    duration: const Duration(seconds: 3),
+  ),
+);
             },
           ),
         ),
@@ -5909,13 +5921,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
             parentSetSheet(() {});
             setState(() {});
             Navigator.pop(context);
-            _showCenterDialog(
-              context,
-              icon: Icons.lock_rounded,
-              iconColor: Colors.deepPurple,
-              title: 'App Lock Enabled',
-              message: '$pinLength-digit PIN has been set successfully.',
-              onDismiss: () {},
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(children: [
+                  const Icon(Icons.lock_rounded, color: Colors.white, size: 18),
+                  const SizedBox(width: 10),
+                  Text('${pinLength}-digit PIN saved. App lock is ON.',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                ]),
+                backgroundColor: Colors.deepPurple,
+                behavior: SnackBarBehavior.floating,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                duration: const Duration(seconds: 3),
+              ),
             );
           } else {
             setSheet(() {
@@ -6100,13 +6118,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 parentSetSheet(() {});
                 setState(() {});
                 Navigator.pop(context);
-                _showCenterDialog(
-                  context,
-                  icon: Icons.fingerprint_rounded,
-                  iconColor: Colors.teal,
-                  title: 'Fingerprint Enabled',
-                  message: 'App lock via fingerprint has been enabled.',
-                  onDismiss: () {},
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Row(children: [
+                      const Icon(Icons.fingerprint_rounded, color: Colors.white, size: 18),
+                      const SizedBox(width: 10),
+                      const Text('Fingerprint lock enabled.',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                    ]),
+                    backgroundColor: Colors.teal,
+                    behavior: SnackBarBehavior.floating,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    duration: const Duration(seconds: 3),
+                  ),
                 );
               },
             ),

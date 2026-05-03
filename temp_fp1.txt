@@ -1,0 +1,10 @@
+﻿     Navigator.pop(context);
+              _showCenterDialog(
+                context,
+                icon: Icons.fingerprint_rounded,
+                iconColor: Colors.teal,
+                title: 'Fingerprint Enabled',
+                message: 'App lock via fingerprint has been enabled.',
+                onDismiss: () {},
+              );
+      
