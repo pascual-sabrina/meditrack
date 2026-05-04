@@ -1598,13 +1598,15 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
       return tb.compareTo(ta);
     });
 
-    if (mounted) setState(() {
+    if (mounted) {
+      setState(() {
       _alerts = alerts;
       _accessRequests = requests;
       _activityFeed = activity;
       _sosAlerts = sosList;
       _loading = false;
     });
+    }
   }
 
   Future<void> _cancelEditRequest(Map<String, dynamic> req) async {
@@ -1839,8 +1841,9 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
     final diff = sentAt != null ? DateTime.now().difference(sentAt) : null;
     String timeLabel = '';
     if (diff != null) {
-      if (diff.inSeconds < 60) timeLabel = 'Just now';
-      else if (diff.inMinutes < 60) timeLabel = '${diff.inMinutes}m ago';
+      if (diff.inSeconds < 60) {
+        timeLabel = 'Just now';
+      } else if (diff.inMinutes < 60) timeLabel = '${diff.inMinutes}m ago';
       else if (diff.inHours < 24) timeLabel = '${diff.inHours}h ago';
       else timeLabel = DateFormat('MMM d, h:mm a').format(sentAt!);
     }
@@ -1911,10 +1914,12 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                   final uri = Uri(scheme: 'tel', path: phone);
                   if (await canLaunchUrl(uri)) launchUrl(uri);
                 } else {
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                     content: Text('No phone number on file for this patient.'),
                     backgroundColor: Colors.orange, behavior: SnackBarBehavior.floating,
                   ));
+                  }
                 }
               } catch (_) {}
             },
@@ -1940,11 +1945,13 @@ class _GuardianAlertsScreenState extends State<GuardianAlertsScreen> {
                   'message': '${me.fullName} has received your SOS and is on the way.',
                   'sent_at': DateTime.now().toIso8601String(),
                 });
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                   content: const Text('Response sent to patient'),
                   backgroundColor: Colors.teal, behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ));
+                }
               } catch (_) {}
             },
             icon: const Icon(Icons.reply_rounded, size: 16),
@@ -2241,6 +2248,21 @@ class _GuardianSettingsScreenState extends State<GuardianSettingsScreen> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.menu_book_rounded, size: 18),
+              label: Text('User Manual', style: TextStyle(fontSize: tp.fs(14))),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.deepPurple,
+                side: BorderSide(color: Colors.deepPurple.withValues(alpha: 0.4)),
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManualScreen())),
             ),
           ),
           const SizedBox(height: 24),
