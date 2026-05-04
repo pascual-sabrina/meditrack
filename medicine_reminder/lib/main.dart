@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+﻿import 'dart:typed_data';
 import 'dart:ui';
 import 'dart:math';
 import 'dart:async';
@@ -3954,36 +3954,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   static const List<String> _messages = [
-    '?? Hope you have a wonderful day ahead!',
-    '?? Stay healthy and keep smiling today.',
-    '?? Remember to take your medicines on time!',
-    '?? You\'re doing amazing � keep it up!',
-    '?? Wishing you a day full of good health.',
-    '?? Small steps every day lead to big changes.',
-    '?? Stay hydrated and take care of yourself!',
-    '?? A healthy you is a happy you.',
-    '? Today is a great day to feel your best!',
-    '?? Sending you positive vibes today!',
-    '?? Take care of your body � it is your home.',
-    '?? One day at a time � you\'ve got this!',
-    '?? Your health journey matters. Keep going!',
-    '?? Every dose on time is a win.',
-    '?? Breathe deep, stay calm, have a great day.',
-    '? Make today count � you deserve the best!',
-    '?? Good health is the greatest wealth.',
-    '?? Believe in yourself � today is your day!',
-    '?? Life\'s better when you\'re feeling well!',
-    '?? Stay consistent � your future self will thank you.',
-    '?? You\'re stronger than you think. Keep shining!',
-    '?? Enjoy today to the fullest � you deserve it.',
-    '?? Your wellness is our priority. Have a great day!',
-    '?? Don\'t forget: rest is part of healing too.',
-    '?? Great days start with healthy habits!',
-    '?? We\'re rooting for you every step of the way.',
-    '?? Cherish your health � it is your greatest asset.',
-    '?? A little progress each day adds up to big results.',
-    '?? Keep going � every step forward counts!',
-    '?? Here\'s to a happy, healthy day ahead!',
+    '🌟 Hope you have a wonderful day ahead!',
+    '😊 Stay healthy and keep smiling today.',
+    '💊 Remember to take your medicines on time!',
+    '🚀 You\'re doing amazing — keep it up!',
+    '🌿 Wishing you a day full of good health.',
+    '👣 Small steps every day lead to big changes.',
+    '💧 Stay hydrated and take care of yourself!',
+    '❤️ A healthy you is a happy you.',
+    '✨ Today is a great day to feel your best!',
+    '🌈 Sending you positive vibes today!',
+    '🏠 Take care of your body — it is your home.',
+    '🕐 One day at a time — you\'ve got this!',
+    '🌱 Your health journey matters. Keep going!',
+    '🏆 Every dose on time is a win.',
+    '🧘 Breathe deep, stay calm, have a great day.',
+    '⭐ Make today count — you deserve the best!',
+    '💎 Good health is the greatest wealth.',
+    '💪 Believe in yourself — today is your day!',
+    '😄 Life\'s better when you\'re feeling well!',
+    '🔥 Stay consistent — your future self will thank you.',
+    '🌟 You\'re stronger than you think. Keep shining!',
+    '🎉 Enjoy today to the fullest — you deserve it.',
+    '🩺 Your wellness is our priority. Have a great day!',
+    '😴 Don\'t forget: rest is part of healing too.',
+    '🌅 Great days start with healthy habits!',
+    '🤝 We\'re rooting for you every step of the way.',
+    '💚 Cherish your health — it is your greatest asset.',
+    '📈 A little progress each day adds up to big results.',
+    '➡️ Keep going — every step forward counts!',
+    '🥂 Here\'s to a happy, healthy day ahead!',
   ];
 
   String _dailyMessage(String name) {
@@ -14852,7 +14852,7 @@ class _MedsScreenState extends State<MedsScreen>
                             color: tp.textPrimary,
                           ),
                           decoration: InputDecoration(
-                            hintText: '?? Search medicines...',
+                            hintText: '💊 Search medicines...',
                             hintStyle: TextStyle(
                               color: tp.textSecondary,
                               fontSize: tp.fs(14),
@@ -19100,7 +19100,7 @@ class _EmergencySOSScreenState extends State<_EmergencySOSScreen>
 
                 const SizedBox(height: 12),
                 Center(child: Text(
-                  _sent ? '? SOS Sent Successfully!' : 'Tap to send emergency alert',
+                  _sent ? '✅ SOS Sent Successfully!' : 'Tap to send emergency alert',
                   style: TextStyle(
                     fontSize: tp.fs(14),
                     fontWeight: FontWeight.w600,
@@ -19699,7 +19699,7 @@ class _ActivityReportScreenState extends State<_ActivityReportScreen>
 
         const SizedBox(height: 20),
         _glassCard(tp, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('?? Tips', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
+          Text('💡 Tips', style: TextStyle(fontSize: tp.fs(13), fontWeight: FontWeight.w700, color: tp.textPrimary)),
           const SizedBox(height: 10),
           ...[
             'Set a consistent daily routine to improve adherence.',
@@ -20232,10 +20232,10 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
             tooltip: 'Share Summary',
             onPressed: () {
               final buf = StringBuffer();
-              buf.writeln('?? Health Summary � ${u.fullName}');
+              buf.writeln('📋 Health Summary — ${u.fullName}');
               buf.writeln('Generated: ${DateFormat('MMM d, yyyy').format(DateTime.now())}');
               buf.writeln('');
-              buf.writeln('?? Personal Info');
+              buf.writeln('👤 Personal Info');
               buf.writeln('  DOB: ${u.dob.isEmpty ? "�" : u.dob}');
               buf.writeln('  Gender: ${u.gender.isEmpty ? "�" : u.gender}');
               buf.writeln('  Blood Type: ${u.bloodType.isEmpty ? "�" : u.bloodType}');
@@ -20243,16 +20243,16 @@ class _HealthSummaryScreenState extends State<_HealthSummaryScreen> {
               buf.writeln('  Height: ${u.height.isEmpty ? "�" : "${u.height} cm"}');
               buf.writeln('  Allergies: ${u.allergies.isEmpty ? "None" : u.allergies}');
               buf.writeln('');
-              buf.writeln('?? Active Medicines (${_meds.length})');
+              buf.writeln('💊 Active Medicines (${_meds.length})');
               for (final m in _meds) {
-                buf.writeln('  � ${m['name']} � ${m['dosage']} at ${m['time']}');
+                buf.writeln('  • ${m['name']} — ${m['dosage']} at ${m['time']}');
               }
               buf.writeln('');
-              buf.writeln('?? This Week');
+              buf.writeln('📊 This Week');
               buf.writeln('  Taken: $_takenThisWeek  Missed: $_missedThisWeek  Snoozed: $_snoozeThisWeek');
               buf.writeln('  Adherence: ${adherence.toStringAsFixed(0)}%');
               buf.writeln('');
-              buf.writeln('?? Emergency Contact');
+              buf.writeln('🚨 Emergency Contact');
               buf.writeln('  ${u.emergencyName.isEmpty ? "�" : u.emergencyName} (${u.emergencyRelationship.isEmpty ? "�" : u.emergencyRelationship})');
               buf.writeln('  ${u.emergencyPhone.isEmpty ? "�" : u.emergencyPhone}');
               Share.share(buf.toString());
