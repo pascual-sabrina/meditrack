@@ -362,10 +362,21 @@ Future<void> _checkAndShowAlarm(BuildContext context, String role) async {
         .eq('shown', false)
         .limit(5);
     for (final r in (reminders as List)) {
-      final key = 'reminder_${r['id']}';
+      final remId = r['id'];
+      final key = 'reminder_$remId';
       if (!_firedAlarms.containsKey(key)) {
+        // Mark in local cache FIRST — prevents re-show on the next 30s tick
+        // even if the DB update hasn't completed yet
         _firedAlarms[key] = now;
-        supabase.from('guardian_reminders').update({'shown': true}).eq('id', r['id']);
+        // Await the DB update so shown=true is persisted before next poll
+        try {
+          await supabase
+              .from('guardian_reminders')
+              .update({'shown': true})
+              .eq('id', remId);
+        } catch (e) {
+          _log('Reminder mark-shown error: $e');
+        }
         if (context.mounted) {
           _showGuardianReminderBanner(context,
             guardianName: r['guardian_name'] as String? ?? 'Guardian',
@@ -616,9 +627,9 @@ void _showSOSOverlay(BuildContext context, {
     barrierDismissible: false,
     barrierColor: Colors.black87,
     transitionDuration: const Duration(milliseconds: 300),
-    transitionBuilder: (_, anim, __, child) => ScaleTransition(
+    transitionBuilder: (_, anim, _, child) => ScaleTransition(
       scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack), child: child),
-    pageBuilder: (ctx, _, __) => _SOSAlertDialog(
+    pageBuilder: (ctx, _, _) => _SOSAlertDialog(
       patientName: patientName,
       patientEmail: patientEmail,
       message: message,
@@ -699,7 +710,7 @@ class _SOSAlertDialogState extends State<_SOSAlertDialog>
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
       child: AnimatedBuilder(
         animation: _pulse,
-        builder: (_, __) => Container(
+        builder: (_, _) => Container(
           decoration: BoxDecoration(
             color: tp.isDark ? const Color(0xFF0A1628) : Colors.white,
             borderRadius: BorderRadius.circular(28),
