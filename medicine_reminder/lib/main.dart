@@ -4513,7 +4513,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                             ),
                                           ),
                                           Text(
-                                            'Add your medicines in the My Medicines tab to get started.',
+                                            'Head to the Meds tab to add your first medicine.',
                                             style: TextStyle(
                                               fontSize: tp.fs(13),
                                               color: tp.textSecondary,
@@ -4541,7 +4541,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            'All done for today!',
+                                            'All medicines taken!',
                                             style: TextStyle(
                                               fontSize: tp.fs(16),
                                               fontWeight: FontWeight.bold,
@@ -4549,7 +4549,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                             ),
                                           ),
                                           Text(
-                                            'You\'ve taken all your medicines. Great job!',
+                                            'No upcoming medicines for today. Great job!',
                                             style: TextStyle(
                                               fontSize: tp.fs(13),
                                               color: tp.textSecondary,
@@ -4566,7 +4566,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               : Row(
                                   children: [
                                     Icon(
-                                      Icons.medication_outlined,
+                                      Icons.schedule_rounded,
                                       color: tp.textSecondary.withValues(alpha: 0.5),
                                       size: 32,
                                     ),
@@ -4576,7 +4576,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            'No medicines taken yet',
+                                            'No upcoming medicines',
                                             style: TextStyle(
                                               fontSize: tp.fs(16),
                                               fontWeight: FontWeight.bold,
@@ -13957,7 +13957,7 @@ class _TodaysMedicinesScreenState extends State<TodaysMedicinesScreen> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            'All done for today!',
+                                            'All medicines taken!',
                                             style: TextStyle(
                                               fontSize: tp.fs(15),
                                               fontWeight: FontWeight.bold,
